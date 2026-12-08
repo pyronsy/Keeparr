@@ -1,0 +1,199 @@
+"""Keeparr web server (stdlib only)."""
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from . import downloads, scanner
+from .db import DB
+from .engine import Engine
+from .rules import RES_TIERS, all_languages
+from .sonarr import SonarrError
+
+VERSION = "0.1.0"
+CONFIG_DIR = os.environ.get("KEEPARR_CONFIG", "/config")
+PORT = int(os.environ.get("KEEPARR_PORT", "4949"))
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+
+def log(msg):
+    sys.stdout.write("[%s] %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    sys.stdout.flush()
+
+
+db = DB(os.path.join(CONFIG_DIR, "keeparr.db"))
+engine = Engine(db, log)
+if not db.get_settings().get("webhook_token"):
+    db.save_settings({"webhook_token": secrets.token_urlsafe(16)})
+
+
+def scheduler():
+    last = time.time()
+    while True:
+        time.sleep(60)
+        try:
+            hours = float(db.get_settings().get("scan_interval_hours") or 0)
+            if hours > 0 and time.time() - last >= hours * 3600:
+                last = time.time()
+                if engine.start("scheduled-scan", engine.scheduled):
+                    log("Scheduled scan started")
+        except Exception as e:
+            log("Scheduler error: %s" % e)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Keeparr/" + VERSION
+
+    def log_message(self, fmt, *args):
+        pass
+
+    # ------------------------------------------------------------ helpers
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return {}
+
+    def _err(self, code, msg):
+        self._send(code, {"error": msg})
+
+    # -------------------------------------------------------------- GET
+    def do_GET(self):
+        u = urlparse(self.path)
+        p = u.path.rstrip("/") or "/"
+        try:
+            if p in ("/", "/index.html"):
+                with open(os.path.join(STATIC, "index.html"), "rb") as fh:
+                    return self._send(200, fh.read(), "text/html; charset=utf-8")
+            if p == "/api/settings":
+                return self._send(200, db.get_settings())
+            if p == "/api/meta":
+                return self._send(200, {"version": VERSION, "languages": all_languages(),
+                                        "resolutions": [r[0] for r in RES_TIERS],
+                                        "ffprobe": scanner.ffprobe_available()})
+            if p == "/api/status":
+                return self._send(200, engine.status)
+            if p == "/api/files":
+                return self._send(200, [engine.file_view(f) for f in db.all_files()])
+            if p == "/api/downloads":
+                return self._send(200, [engine.download_view(d) for d in db.all_downloads()])
+            if p == "/api/actions":
+                return self._send(200, db.actions())
+            if p == "/api/plan":
+                return self._send(200, engine.apply(dry_run=True))
+            if p == "/api/sonarr/profiles":
+                return self._send(200, engine.client().quality_profiles())
+            if p == "/api/sonarr/series":
+                return self._send(200, [{"id": s["id"], "title": s["title"]}
+                                        for s in sorted(engine.client().series(), key=lambda s: s.get("sortTitle", ""))])
+            return self._err(404, "Not found")
+        except SonarrError as e:
+            return self._err(502, str(e))
+        except Exception as e:
+            log("GET %s failed: %s" % (p, e))
+            return self._err(500, str(e))
+
+    # ------------------------------------------------------------- POST
+    def do_POST(self):
+        u = urlparse(self.path)
+        p = u.path.rstrip("/")
+        body = self._body()
+        try:
+            if p == "/api/settings":
+                old = db.get_settings()
+                s = db.save_settings(body)
+                changed = engine.reevaluate() if s["criteria"] != old["criteria"] else 0
+                dl_keys = [k for k in s if k.startswith("download_")] + ["criteria"]
+                if downloads.roots(s) and any(s[k] != old.get(k) for k in dl_keys):
+                    engine.start("downloads-scan", engine.scan_downloads)   # re-check, never deletes
+                return self._send(200, {"settings": s, "reevaluated": changed})
+            if p == "/api/test":
+                s = db.get_settings()
+                url = body.get("sonarr_url", s["sonarr_url"])
+                key = body.get("sonarr_api_key", s["sonarr_api_key"])
+                from .sonarr import Sonarr
+                st = Sonarr(url, key, timeout=15).status()
+                return self._send(200, {"ok": True, "version": st.get("version"), "appName": st.get("appName")})
+            if p == "/api/scan":
+                ids = body.get("series_ids")
+                ok = engine.start("scan", engine.scan, ids)
+                return self._send(202 if ok else 409, {"started": ok})
+            if p == "/api/apply":
+                if body.get("dry_run", True):
+                    return self._send(200, engine.apply(True, file_ids=body.get("file_ids")))
+                ok = engine.start("apply", engine.apply, False, None, body.get("file_ids"))
+                return self._send(202 if ok else 409, {"started": ok})
+            if p == "/api/downloads/scan":
+                ok = engine.start("downloads-scan", engine.scan_downloads)
+                return self._send(202 if ok else 409, {"started": ok})
+            if p == "/api/downloads/dismiss":
+                for path in body.get("paths", []):
+                    db.set_dismissed(path, bool(body.get("dismissed", True)))
+                return self._send(200, {"ok": True})
+            if p == "/api/downloads/delete":
+                # Only ever reached from the confirmation dialog in the UI.
+                if body.get("confirm") != "DELETE":
+                    return self._err(400, "Deletion must be confirmed")
+                paths = body.get("paths") or []
+                if not paths:
+                    return self._err(400, "No files selected")
+                return self._send(200, downloads.delete(db, db.get_settings(), paths, log))
+            if p == "/api/undo":
+                engine.undo(int(body["action_id"]))
+                return self._send(200, {"ok": True})
+            if p == "/api/webhook":
+                return self._webhook(u, body)
+            return self._err(404, "Not found")
+        except SonarrError as e:
+            return self._err(502, str(e))
+        except (ValueError, KeyError) as e:
+            return self._err(400, str(e))
+        except Exception as e:
+            log("POST %s failed: %s" % (p, e))
+            return self._err(500, str(e))
+
+    def _webhook(self, u, body):
+        token = parse_qs(u.query).get("token", [""])[0]
+        if token != db.get_settings().get("webhook_token"):
+            return self._err(403, "Bad token")
+        event = body.get("eventType", "")
+        sid = (body.get("series") or {}).get("id")
+        log("Webhook: %s (series %s)" % (event, sid))
+        if event == "Test":
+            return self._send(200, {"ok": True})
+        if sid and event in ("Download", "EpisodeFileDelete", "Rename", "SeriesAdd"):
+            def later():
+                # Sonarr may still be importing; wait for the job lock briefly.
+                for _ in range(60):
+                    if engine.start("webhook-scan", engine.scan, [sid]):
+                        return
+                    time.sleep(10)
+            threading.Thread(target=later, daemon=True).start()
+        return self._send(200, {"ok": True})
+
+
+def main():
+    threading.Thread(target=scheduler, daemon=True).start()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    log("Keeparr %s listening on :%d (config: %s)" % (VERSION, PORT, CONFIG_DIR))
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

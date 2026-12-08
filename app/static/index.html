@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keeparr</title>
+<style>
+:root{--bg:#1b1d22;--panel:#24272e;--panel2:#2c3038;--line:#383c46;--text:#e4e6eb;--muted:#9aa0ab;
+--accent:#35c5f4;--ok:#3fb950;--bad:#f0883e;--err:#f85149;--chip:#323743}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:24px;padding:0 20px;height:56px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;letter-spacing:.3px}
+header h1 span{color:var(--accent)}
+nav button{background:none;border:0;color:var(--muted);font:inherit;padding:18px 10px;cursor:pointer;border-bottom:2px solid transparent}
+nav button.on{color:var(--text);border-bottom-color:var(--accent)}
+#jobbar{margin-left:auto;color:var(--muted);font-size:13px;display:flex;align-items:center;gap:10px}
+#jobbar progress{width:140px}
+main{padding:20px;max-width:1600px;margin:0 auto}
+.hidden{display:none!important}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;cursor:pointer}
+.card .n{font-size:24px;font-weight:600}.card .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.card.ok .n{color:var(--ok)}.card.bad .n{color:var(--bad)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+input,select,button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input[type=checkbox]{padding:0;width:16px;height:16px;accent-color:var(--accent)}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#0b1a22;border-color:var(--accent);font-weight:600}
+button.warn{border-color:var(--bad);color:var(--bad)}
+.spacer{flex:1}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--panel2);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+tr:hover td{background:#2a2e36}
+.chip{display:inline-block;background:var(--chip);border-radius:4px;padding:1px 6px;margin:1px 2px 1px 0;font-size:12px;font-family:ui-monospace,Menlo,monospace}
+.chip.hit{background:#1f4d33;color:#a8f0c0}
+.pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}
+.reason{color:var(--muted);font-size:12px}
+.muted{color:var(--muted)}.small{font-size:12px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
+section.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin-bottom:16px}
+section.panel h2{margin:0 0 4px;font-size:16px}
+section.panel p.help{margin:0 0 14px;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:220px 1fr;gap:10px 16px;align-items:center}
+.grid label{color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips .chip{font-family:inherit;font-size:13px;padding:3px 8px}
+.chips .chip b{cursor:pointer;margin-left:6px;color:var(--muted)}
+.maprow{display:flex;gap:8px;margin-bottom:6px}.maprow input{flex:1}
+code{background:var(--chip);padding:2px 6px;border-radius:4px;font-size:12px;word-break:break-all}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent);padding:12px 16px;border-radius:6px;max-width:420px;z-index:20}
+.toast.err{border-left-color:var(--err)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;max-width:760px;width:90vw;padding:20px}
+dialog::backdrop{background:#000a}
+dialog ul{max-height:300px;overflow:auto;padding-left:18px}
+.danger{background:var(--err);border-color:var(--err);color:#fff;font-weight:600}
+.danger:disabled{opacity:.4;cursor:not-allowed}
+.libcmp{font-size:12px;color:var(--muted)}
+.dismissed td{opacity:.55}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Keep<span>arr</span></h1>
+  <nav>
+    <button data-tab="library" class="on">Library</button>
+    <button data-tab="downloads">Downloads</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="activity">Activity</button>
+  </nav>
+  <div id="jobbar"><span id="jobmsg">Idle</span><progress id="jobprog" class="hidden" max="1" value="0"></progress></div>
+</header>
+
+<main>
+<!-- ============================== LIBRARY ============================== -->
+<div id="tab-library">
+  <div class="cards">
+    <div class="card" data-quick="all"><div class="n" id="c-total">0</div><div class="l">Files scanned</div></div>
+    <div class="card ok" data-quick="pass"><div class="n" id="c-pass">0</div><div class="l">Meet criteria</div></div>
+    <div class="card bad" data-quick="fail"><div class="n" id="c-fail">0</div><div class="l">Need reacquiring</div></div>
+    <div class="card" data-quick="pending"><div class="n" id="c-pending">0</div><div class="l">Pass but still monitored</div></div>
+    <div class="card" data-quick="keeparr"><div class="n" id="c-keeparr">0</div><div class="l">Unmonitored by Keeparr</div></div>
+  </div>
+
+  <div class="toolbar">
+    <input id="f-q" placeholder="Search series / path…" style="min-width:220px">
+    <select id="f-series"><option value="">All series</option></select>
+    <select id="f-status">
+      <option value="">Any result</option><option value="pass">Meets criteria</option><option value="fail">Needs reacquiring</option>
+    </select>
+    <select id="f-res"><option value="">Any resolution</option></select>
+    <select id="f-audio"><option value="">Any audio</option></select>
+    <select id="f-sub"><option value="">Any subtitles</option></select>
+    <select id="f-mon"><option value="">Monitored: any</option><option value="1">Monitored</option><option value="0">Unmonitored</option></select>
+    <select id="f-reason"><option value="">Any failure reason</option></select>
+    <button id="f-clear">Clear</button>
+    <span class="spacer"></span>
+    <button id="btn-scan">Scan library</button>
+    <button id="btn-preview" class="primary">Preview Sonarr changes</button>
+  </div>
+  <div class="toolbar small muted" id="selbar">
+    <span id="countline"></span>
+    <span class="spacer"></span>
+    <button id="btn-apply-sel" class="hidden">Apply to selected files</button>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th style="width:28px"><input type="checkbox" id="selall"></th>
+      <th data-sort="series">Series</th><th data-sort="episode">Episode</th>
+      <th data-sort="resRank">Resolution</th><th>Audio</th><th>Subtitles</th>
+      <th data-sort="passed">Result</th><th data-sort="monitored">Monitored</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="pager">
+    <select id="pagesize"><option>50</option><option selected>100</option><option>250</option><option>1000</option></select>
+    <button id="prev">‹</button><span id="pageinfo"></span><button id="next">›</button>
+  </div>
+</div>
+
+<!-- ============================== DOWNLOADS ============================== -->
+<div id="tab-downloads" class="hidden">
+  <div class="cards">
+    <div class="card" data-dq=""><div class="n" id="d-total">0</div><div class="l">Downloaded files</div></div>
+    <div class="card ok" data-dq="keep"><div class="n" id="d-keep">0</div><div class="l">OK to import</div></div>
+    <div class="card bad" data-dq="remove"><div class="n" id="d-remove">0</div><div class="l">Marked for removal</div></div>
+    <div class="card" data-dq="unmatched"><div class="n" id="d-unmatched">0</div><div class="l">Not matched in Sonarr</div></div>
+    <div class="card" data-dq="dismissed"><div class="n" id="d-dismissed">0</div><div class="l">Kept by you</div></div>
+  </div>
+  <div class="toolbar">
+    <input id="d-q" placeholder="Search file / series…" style="min-width:220px">
+    <select id="d-verdict"><option value="">Any result</option><option value="remove">Marked for removal</option><option value="keep">OK to import</option><option value="unmatched">Not matched</option><option value="error">Could not read</option><option value="dismissed">Kept by you</option></select>
+    <select id="d-reason"><option value="">Any reason</option></select>
+    <span class="spacer"></span>
+    <button id="d-scan">Check download folders</button>
+  </div>
+  <div class="toolbar small muted">
+    <span id="d-countline"></span><span class="spacer"></span>
+    <button id="d-selmarked">Select all marked for removal</button>
+    <button id="d-keepsel" disabled>Keep selected</button>
+    <button id="d-delsel" class="danger" disabled>Delete selected…</button>
+  </div>
+  <table>
+    <thead><tr><th style="width:28px"><input type="checkbox" id="d-selall"></th><th>File</th><th>Matches</th>
+      <th>Resolution</th><th>Audio</th><th>Subtitles</th><th>Library copy</th><th>Result</th></tr></thead>
+    <tbody id="d-rows"></tbody>
+  </table>
+  <p class="small muted">Nothing here is ever deleted automatically. Files are only removed when you select them and confirm.</p>
+</div>
+
+<!-- ============================== SETTINGS ============================== -->
+<div id="tab-settings" class="hidden">
+  <section class="panel">
+    <h2>Sonarr</h2>
+    <p class="help">Find the API key in Sonarr → Settings → General.</p>
+    <div class="grid">
+      <label>URL</label><input id="s-url" placeholder="http://192.168.1.10:8989">
+      <label>API key</label><input id="s-key" type="password">
+      <span></span><div><button id="btn-test">Test connection</button> <span id="testres" class="small muted"></span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>What counts as “good enough”</h2>
+    <p class="help">Files that meet every rule below are marked in Sonarr as not needing an upgrade. Leave a language list empty to skip that rule. Changing these re-checks every scanned file instantly, with no rescan needed.</p>
+    <div class="grid">
+      <label>Audio languages</label><div><div class="chips" id="ch-audio"></div></div>
+      <label>Audio rule</label><select id="s-amode"><option value="any">At least one of these</option><option value="all">All of these</option></select>
+      <label>Original-language audio</label><label class="muted"><input type="checkbox" id="s-orig"> Also require the series' original language</label>
+      <label>Untagged audio counts as</label><select id="s-und"><option value="">(nothing, so it fails language checks)</option></select>
+      <label>Subtitle languages</label><div><div class="chips" id="ch-sub"></div></div>
+      <label>Subtitle rule</label><select id="s-smode"><option value="any">At least one of these</option><option value="all">All of these</option></select>
+      <label>External subtitles</label><label class="muted"><input type="checkbox" id="s-ext"> Count sidecar files (.srt/.ass…) next to the video</label>
+      <label>Forced subtitles</label><label class="muted"><input type="checkbox" id="s-forced"> Ignore forced-only tracks when checking subtitles</label>
+      <label>Minimum resolution</label><select id="s-minres"><option value="">Any</option></select>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Metadata source</h2>
+    <p class="help"><b>Sonarr</b> uses the media info Sonarr already stores, so nothing needs to be mounted. <b>ffprobe</b> reads the files directly (more accurate, catches track titles and forced flags) and needs your media mounted into this container. <b>Auto</b> uses ffprobe when the file is reachable and falls back to Sonarr.</p>
+    <div class="grid">
+      <label>Source</label>
+      <select id="s-mode"><option value="sonarr">Sonarr media info</option><option value="ffprobe">ffprobe</option><option value="auto">Auto</option></select>
+      <label>Path mappings</label>
+      <div><div id="maps"></div><button id="addmap" class="small">+ Add mapping</button>
+        <div class="small muted" style="margin-top:6px">Sonarr path → path inside Keeparr, e.g. <code>/tv</code> → <code>/media/tv</code></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>What to do in Sonarr</h2>
+    <p class="help">Sonarr has no per-file “don't upgrade” switch. Unmonitoring the episode is what stops Sonarr from searching for or grabbing upgrades. Every change is logged under Activity and can be undone.</p>
+    <div class="grid">
+      <label>Passing files</label><label class="muted"><input type="checkbox" id="s-unmon"> Unmonitor the episode (stop upgrades)</label>
+      <label>Files that stop passing</label><label class="muted"><input type="checkbox" id="s-remon"> Re-monitor episodes Keeparr unmonitored</label>
+      <label>Series where every file passes</label><input id="s-tag" placeholder="Tag to add, e.g. keeparr-done (blank = off)">
+      <label>…and switch quality profile to</label><select id="s-profile"><option value="0">(don't change)</option></select>
+      <label>Apply automatically</label><label class="muted"><input type="checkbox" id="s-auto"> Apply changes after every scan / webhook</label>
+      <label>Scheduled full scan</label><div><input id="s-interval" type="number" min="0" step="1" style="width:90px"> <span class="muted">hours (0 = off)</span></div>
+      <label>Skip these series</label><div><div class="chips" id="ch-excl"></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Download folder check</h2>
+    <p class="help">Checks files waiting in your download folders and marks the ones that don't meet your minimums, or are worse than the copy already in your library (for example, a new release of a dual-audio anime that drops the dub). Keeparr never deletes on its own. You choose what to delete on the Downloads tab. Mount the folders into the container read-write if you want to delete from them.</p>
+    <div class="grid">
+      <label>Download folders</label>
+      <div><div id="dlfolders"></div><button id="adddl" class="small">+ Add folder</button>
+        <div class="small muted" style="margin-top:6px">Paths inside Keeparr, e.g. <code>/downloads/tv</code></div></div>
+      <label>Minimum requirements</label><label class="muted"><input type="checkbox" id="s-dlcrit"> Mark files that fail the “good enough” rules above</label>
+      <label>Compare with library</label><label class="muted"><input type="checkbox" id="s-dlreg"> Mark files that are worse than the existing library copy</label>
+      <label>…worse means</label><div class="chips">
+        <label class="muted"><input type="checkbox" id="s-dlra"> drops an audio language</label>
+        <label class="muted"><input type="checkbox" id="s-dlrs"> drops a subtitle language</label>
+        <label class="muted"><input type="checkbox" id="s-dlrr"> lower resolution</label></div>
+      <label>Languages to compare</label><select id="s-dlscope"><option value="all">Every language in the library copy</option><option value="criteria">Only languages listed in my rules</option></select>
+      <label>Ignore recent files</label><div><input id="s-dlage" type="number" min="0" style="width:90px"> <span class="muted">minutes (skip files still being written)</span></div>
+      <label>Clean up</label><label class="muted"><input type="checkbox" id="s-dlempty"> Remove a release folder's leftovers (.nfo, samples…) once its last video is deleted</label>
+      <label>Scheduled scans</label><label class="muted"><input type="checkbox" id="s-dlsched"> Also check download folders (marks only)</label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Sonarr webhook (optional)</h2>
+    <p class="help">In Sonarr → Settings → Connect → + → Webhook, enable <i>On Import</i>, <i>On Upgrade</i>, <i>On Rename</i> and <i>On Episode File Delete</i>, then paste this URL (method POST). New downloads are re-checked right away.</p>
+    <code id="hookurl"></code>
+  </section>
+
+  <button id="btn-save" class="primary">Save settings</button>
+</div>
+
+<!-- ============================== ACTIVITY ============================== -->
+<div id="tab-activity" class="hidden">
+  <table><thead><tr><th>When</th><th>Action</th><th>Details</th><th></th></tr></thead><tbody id="acts"></tbody></table>
+</div>
+</main>
+
+<dialog id="plan">
+  <h2 style="margin-top:0">Changes Keeparr will make in Sonarr</h2>
+  <div id="planbody"></div>
+  <div class="toolbar" style="margin-top:16px"><span class="spacer"></span>
+    <button id="plan-cancel">Cancel</button><button id="plan-go" class="primary">Apply now</button></div>
+</dialog>
+
+<dialog id="deldlg">
+  <h2 style="margin-top:0;color:var(--err)">Permanently delete downloaded files?</h2>
+  <p class="small muted">These files will be removed from disk along with matching subtitle files. This can't be undone. If a torrent client is still seeding them, remove the torrent there too.</p>
+  <div id="delbody"></div>
+  <label class="muted" style="display:block;margin-top:12px"><input type="checkbox" id="delack"> I understand these files will be permanently deleted</label>
+  <div class="toolbar" style="margin-top:16px"><span class="spacer"></span>
+    <button id="del-cancel">Cancel</button><button id="del-go" class="danger" disabled>Delete files</button></div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const api = async (path, opts={}) => {
+  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts,
+                               body: opts.body ? JSON.stringify(opts.body) : undefined});
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg, err){ const t=document.createElement('div'); t.className='toast'+(err?' err':''); t.textContent=msg;
+  document.body.appendChild(t); setTimeout(()=>t.remove(), err?7000:3500); }
+
+let META={languages:[],resolutions:[]}, LANG={}, FILES=[], VIEW=[], SETTINGS=null, PROFILES=[], SERIES=[];
+let page=0, sortKey='series', sortDir=1, selected=new Set(), lastJobRunning=false;
+const RANK={'2160p':2160,'1440p':1440,'1080p':1080,'720p':720,'576p':576,'480p':480};
+
+// ---------------------------------------------------------------- tabs
+$$('nav button').forEach(b => b.onclick = () => {
+  $$('nav button').forEach(x=>x.classList.toggle('on', x===b));
+  ['library','downloads','settings','activity'].forEach(t => $('#tab-'+t).classList.toggle('hidden', t!==b.dataset.tab));
+  if (b.dataset.tab==='activity') loadActs();
+  if (b.dataset.tab==='downloads') loadDownloads();
+  if (b.dataset.tab==='settings') loadSonarrLists();
+});
+
+// ------------------------------------------------------------- library
+async function loadFiles(){
+  FILES = (await api('/api/files')).map(f => ({...f, resRank: RANK[f.resolution]||0}));
+  const series=[...new Set(FILES.map(f=>f.series))].sort((a,b)=>a.localeCompare(b));
+  fillSelect('#f-series', series.map(s=>[s,s]), 'All series');
+  const langs = new Set(), subs = new Set(), reasons = new Set();
+  FILES.forEach(f=>{ f.audio.forEach(a=>langs.add(a)); f.subs.forEach(s=>subs.add(s.replace(/[*+]/g,'')));
+    f.reasons.forEach(r=>reasons.add(r.replace(/\s*\(.*$/,''))); });
+  fillSelect('#f-audio', [...langs].sort().map(l=>[l, 'Audio: '+(LANG[l]||l)]), 'Any audio', [['__none','Audio: none tagged']]);
+  fillSelect('#f-sub', [...subs].sort().map(l=>[l, 'Subs: '+(LANG[l]||l)]), 'Any subtitles', [['__none','Subs: none']]);
+  fillSelect('#f-reason', [...reasons].sort().map(r=>[r,r]), 'Any failure reason');
+  $('#c-total').textContent = FILES.length;
+  $('#c-pass').textContent = FILES.filter(f=>f.passed).length;
+  $('#c-fail').textContent = FILES.filter(f=>!f.passed).length;
+  $('#c-pending').textContent = FILES.filter(f=>f.passed && f.monitored).length;
+  $('#c-keeparr').textContent = FILES.filter(f=>f.keeparr_unmonitored).length;
+  render();
+}
+function fillSelect(sel, opts, first, extra=[]){
+  const el=$(sel), cur=el.value;
+  el.innerHTML = `<option value="">${first}</option>` + [...extra, ...opts].map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  el.value = [...el.options].some(o=>o.value===cur) ? cur : '';
+}
+let quick='';
+$$('[data-quick]').forEach(c => c.onclick = () => {
+  quick = c.dataset.quick==='pending'||c.dataset.quick==='keeparr' ? c.dataset.quick : '';
+  $('#f-status').value = c.dataset.quick==='pass'||c.dataset.quick==='fail' ? c.dataset.quick : '';
+  page=0; render();
+});
+['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason'].forEach(s =>
+  $(s).addEventListener(s==='#f-q'?'input':'change', ()=>{ if(s!=='#f-q') quick=''; page=0; render(); }));
+$('#f-clear').onclick = () => { ['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason'].forEach(s=>$(s).value=''); quick=''; page=0; render(); };
+$('#pagesize').onchange = ()=>{page=0; render();};
+$('#prev').onclick = ()=>{ if(page>0){page--; render();} };
+$('#next').onclick = ()=>{ page++; render(); };
+$$('th[data-sort]').forEach(th => th.onclick = () => {
+  sortDir = sortKey===th.dataset.sort ? -sortDir : 1; sortKey = th.dataset.sort; render(); });
+
+function filtered(){
+  const q=$('#f-q').value.toLowerCase(), se=$('#f-series').value, st=$('#f-status').value, rs=$('#f-res').value,
+        au=$('#f-audio').value, su=$('#f-sub').value, mo=$('#f-mon').value, re=$('#f-reason').value;
+  return FILES.filter(f =>
+    (!q || f.series.toLowerCase().includes(q) || (f.path||'').toLowerCase().includes(q)) &&
+    (!se || f.series===se) &&
+    (!st || (st==='pass') === f.passed) &&
+    (!rs || (rs.startsWith('<') ? f.resRank < RANK[rs.slice(1)] : f.resolution===rs)) &&
+    (!au || (au==='__none' ? !f.audio.length || f.audio.every(a=>a==='und') : f.audio.includes(au))) &&
+    (!su || (su==='__none' ? !f.subs.length : f.subs.some(s=>s.replace(/[*+]/g,'')===su))) &&
+    (!mo || (mo==='1') === f.monitored) &&
+    (!re || f.reasons.some(r=>r.startsWith(re))) &&
+    (quick!=='pending' || (f.passed && f.monitored)) &&
+    (quick!=='keeparr' || f.keeparr_unmonitored));
+}
+function render(){
+  VIEW = filtered().sort((a,b)=>{
+    const x=a[sortKey], y=b[sortKey];
+    const c = typeof x==='string' ? x.localeCompare(y, undefined, {numeric:true}) : (x>y)-(x<y);
+    return c*sortDir || a.episode.localeCompare(b.episode);
+  });
+  const size=+$('#pagesize').value, pages=Math.max(1, Math.ceil(VIEW.length/size));
+  page=Math.min(page, pages-1);
+  const want = SETTINGS ? SETTINGS.criteria : {audio_languages:[],subtitle_languages:[]};
+  const rows = VIEW.slice(page*size, page*size+size).map(f => `
+    <tr>
+      <td><input type="checkbox" data-id="${f.id}" ${selected.has(f.id)?'checked':''}></td>
+      <td>${esc(f.series)}<div class="small muted" title="${esc(f.path)}">${esc((f.path||'').split(/[\\/]/).pop())}</div></td>
+      <td>${esc(f.episode)}</td>
+      <td>${esc(f.resolution)}<div class="small muted">${esc(f.dims)}${f.video_codec?' · '+esc(f.video_codec):''}</div></td>
+      <td>${f.audio.length ? f.audio.map(a=>`<span class="chip ${want.audio_languages.includes(a)?'hit':''}" title="${esc(LANG[a]||a)}">${esc(a)}</span>`).join('') : '<span class="muted">–</span>'}</td>
+      <td>${f.subs.length ? f.subs.map(s=>{const l=s.replace(/[*+]/g,''); return `<span class="chip ${want.subtitle_languages.includes(l)&&!s.includes('*')?'hit':''}" title="${esc(LANG[l]||l)}${s.includes('*')?' (forced)':''}${s.includes('+')?' (external file)':''}">${esc(s)}</span>`}).join('') : '<span class="muted">–</span>'}</td>
+      <td>${f.passed ? '<span class="pass">✓ Keep</span>' : '<span class="fail">✗ Reacquire</span>'}
+          ${f.reasons.map(r=>`<div class="reason">${esc(r)}</div>`).join('')}
+          ${f.scan_error?`<div class="reason" style="color:var(--err)">${esc(f.scan_error)}</div>`:''}</td>
+      <td>${f.monitored?'Yes':'<span class="muted">No</span>'}${f.keeparr_unmonitored?'<div class="small muted">by Keeparr</div>':''}</td>
+    </tr>`).join('');
+  $('#rows').innerHTML = rows || `<tr><td colspan="8" class="empty">${FILES.length ? 'No files match these filters.' : 'Nothing scanned yet. Set up Sonarr under Settings, then click <b>Scan library</b>.'}</td></tr>`;
+  $('#pageinfo').textContent = `${page+1} / ${pages}`;
+  $('#countline').textContent = `${VIEW.length} of ${FILES.length} files shown` + (selected.size?` · ${selected.size} selected`:'');
+  $('#btn-apply-sel').classList.toggle('hidden', !selected.size);
+  $('#selall').checked = VIEW.length>0 && VIEW.every(f=>selected.has(f.id));
+}
+$('#rows').addEventListener('change', e => { const id=+e.target.dataset.id; if(!id) return;
+  e.target.checked ? selected.add(id) : selected.delete(id); render(); });
+$('#selall').onchange = e => { VIEW.forEach(f => e.target.checked ? selected.add(f.id) : selected.delete(f.id)); render(); };
+
+// ------------------------------------------------------------ actions
+$('#btn-scan').onclick = async () => {
+  try { const r = await api('/api/scan', {method:'POST', body:{}}); toast(r.started?'Scan started':'A job is already running'); poll(); }
+  catch(e){ toast(e.message, true); }
+};
+let planFileIds=null;
+async function preview(fileIds){
+  try{
+    const p = await api('/api/apply', {method:'POST', body:{dry_run:true, file_ids:fileIds}});
+    planFileIds=fileIds;
+    const list = (items, fmt) => `<ul>${items.slice(0,300).map(i=>`<li>${esc(fmt(i))}</li>`).join('')}${items.length>300?`<li class="muted">…and ${items.length-300} more</li>`:''}</ul>`;
+    let h='';
+    if (p.unmonitor.length) h += `<h3>Unmonitor ${p.unmonitor.length} file(s) that meet your criteria</h3>` + list(p.unmonitor, i=>i.series+' '+i.episode);
+    if (p.remonitor.length) h += `<h3>Re-monitor ${p.remonitor.length} file(s) that no longer pass</h3>` + list(p.remonitor, i=>i.series+' '+i.episode);
+    if (p.series.length) h += `<h3>${p.series.length} series where every file passes</h3><p class="small muted">Tagged / moved to the chosen profile if not already.</p>` + list(p.series, i=>i.series);
+    $('#planbody').innerHTML = h || '<p class="muted">Nothing to change. Sonarr already matches your criteria.</p>';
+    $('#plan-go').disabled = !h;
+    $('#plan').showModal();
+  } catch(e){ toast(e.message, true); }
+}
+$('#btn-preview').onclick = () => preview(null);
+$('#btn-apply-sel').onclick = () => preview([...selected]);
+$('#plan-cancel').onclick = () => $('#plan').close();
+$('#plan-go').onclick = async () => {
+  $('#plan').close();
+  try { const r = await api('/api/apply', {method:'POST', body:{dry_run:false, file_ids:planFileIds}});
+        toast(r.started?'Applying changes to Sonarr…':'A job is already running'); selected.clear(); poll(); }
+  catch(e){ toast(e.message, true); }
+};
+
+// --------------------------------------------------------- job status
+let polling=false;
+async function poll(){
+  if (polling) return; polling=true;
+  try{
+    while(true){
+      const s = await api('/api/status');
+      $('#jobmsg').textContent = s.running ? s.message : (s.last_scan ? 'Last scan '+new Date(s.last_scan*1000).toLocaleString() : 'Idle');
+      $('#jobprog').classList.toggle('hidden', !s.running || !s.total);
+      $('#jobprog').max = s.total||1; $('#jobprog').value = s.done;
+      if (!s.running){
+        if (lastJobRunning){
+          if (s.errors.length) toast(s.errors.slice(0,3).join('\n'), true);
+          else if (s.last_result) toast(summary(s.last_result));
+          await loadFiles(); await loadDownloads();
+        }
+        lastJobRunning=false; break;
+      }
+      lastJobRunning=true;
+      if (s.done % 10 === 0) loadFiles();
+      await new Promise(r=>setTimeout(r,1500));
+    }
+  } finally { polling=false; }
+}
+function summary(r){
+  const a = r.apply || r; const parts=[];
+  if (r.files!==undefined) parts.push(`Scanned ${r.files} files in ${r.series} series`);
+  if (r.downloads) parts.push(`Checked ${r.downloads.files} downloads, ${r.downloads.remove} marked for removal` + (r.downloads.skipped_in_progress?` (${r.downloads.skipped_in_progress} still downloading, skipped)`:''));
+  if (a.unmonitored!==undefined) parts.push(`${a.unmonitored} unmonitored, ${a.remonitored} re-monitored, ${a.series_tagged} series tagged, ${a.series_profiled} profile changes`);
+  return parts.join(' · ') || 'Done';
+}
+
+// ------------------------------------------------------------ settings
+function chipPicker(el, values, options, onChange){
+  const draw = () => {
+    el.innerHTML = values.map(v=>`<span class="chip">${esc(options.find(o=>o[0]==v)?.[1] || v)}<b data-v="${esc(v)}">×</b></span>`).join('') +
+      `<select><option value="">+ add…</option>${options.filter(o=>!values.includes(o[0])).map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select>`;
+    el.querySelectorAll('b').forEach(b=>b.onclick=()=>{ values.splice(values.indexOf(isNaN(b.dataset.v)?b.dataset.v:+b.dataset.v),1); draw(); onChange&&onChange(); });
+    el.querySelector('select').onchange = e => { const v=e.target.value; if(v){ values.push(isNaN(v)?v:+v); draw(); onChange&&onChange(); } };
+  };
+  draw(); return draw;
+}
+function mapRow(m={sonarr:'',local:''}){
+  const d=document.createElement('div'); d.className='maprow';
+  d.innerHTML=`<input placeholder="Sonarr path, e.g. /tv" value="${esc(m.sonarr)}"><span class="muted">→</span><input placeholder="Keeparr path, e.g. /media/tv" value="${esc(m.local)}"><button>×</button>`;
+  d.querySelector('button').onclick=()=>d.remove(); $('#maps').appendChild(d);
+}
+$('#addmap').onclick = () => mapRow();
+function dlRow(v=''){ const d=document.createElement('div'); d.className='maprow';
+  d.innerHTML=`<input placeholder="/downloads/tv" value="${esc(v)}"><button>×</button>`;
+  d.querySelector('button').onclick=()=>d.remove(); $('#dlfolders').appendChild(d); }
+$('#adddl').onclick = () => dlRow();
+let drawExcl=null;
+function showSettings(s){
+  SETTINGS=s; const c=s.criteria;
+  $('#s-url').value=s.sonarr_url; $('#s-key').value=s.sonarr_api_key; $('#s-mode').value=s.scan_mode;
+  $('#maps').innerHTML=''; (s.path_mappings||[]).forEach(mapRow);
+  const langOpts = META.languages.map(l=>[l.code, `${l.name} (${l.code})`]);
+  chipPicker($('#ch-audio'), c.audio_languages, langOpts);
+  chipPicker($('#ch-sub'), c.subtitle_languages, langOpts);
+  $('#s-amode').value=c.audio_mode; $('#s-smode').value=c.subtitle_mode;
+  $('#s-orig').checked=c.require_original_audio; $('#s-ext').checked=c.count_external_subs; $('#s-forced').checked=c.ignore_forced_subs;
+  $('#s-und').innerHTML = '<option value="">(nothing, so it fails language checks)</option>' + langOpts.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join('');
+  $('#s-und').value=c.undetermined_audio_as||'';
+  $('#s-minres').innerHTML = '<option value="">Any</option>' + META.resolutions.map(r=>`<option>${r}</option>`).join('');
+  $('#s-minres').value=c.min_resolution||'';
+  $('#s-unmon').checked=s.action_unmonitor; $('#s-remon').checked=s.action_remonitor; $('#s-tag').value=s.series_tag;
+  $('#s-auto').checked=s.auto_apply; $('#s-interval').value=s.scan_interval_hours;
+  $('#hookurl').textContent = `${location.origin}/api/webhook?token=${s.webhook_token}`;
+  drawExcl = chipPicker($('#ch-excl'), s.excluded_series, SERIES.map(x=>[x.id, x.title]));
+  fillProfiles();
+  $('#dlfolders').innerHTML=''; (s.download_folders||[]).forEach(dlRow);
+  $('#s-dlcrit').checked=s.download_check_criteria; $('#s-dlreg').checked=s.download_check_regression;
+  const rg=s.download_regression||{}; $('#s-dlra').checked=rg.audio!==false; $('#s-dlrs').checked=rg.subtitles!==false; $('#s-dlrr').checked=rg.resolution!==false;
+  $('#s-dlscope').value=s.download_regression_scope||'all'; $('#s-dlage').value=s.download_min_age_minutes;
+  $('#s-dlempty').checked=s.download_remove_empty_folders; $('#s-dlsched').checked=s.download_scheduled;
+}
+function fillProfiles(){
+  $('#s-profile').innerHTML = '<option value="0">(don\'t change)</option>' + PROFILES.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#s-profile').value = SETTINGS?.series_profile_id || 0;
+}
+async function loadSonarrLists(){
+  if (!SETTINGS?.sonarr_url) return;
+  try { [PROFILES, SERIES] = await Promise.all([api('/api/sonarr/profiles'), api('/api/sonarr/series')]);
+        fillProfiles(); drawExcl = chipPicker($('#ch-excl'), SETTINGS.excluded_series, SERIES.map(x=>[x.id, x.title])); }
+  catch(e){ /* Sonarr not reachable yet */ }
+}
+$('#btn-test').onclick = async () => {
+  $('#testres').textContent='Testing…';
+  try { const r = await api('/api/test', {method:'POST', body:{sonarr_url:$('#s-url').value.trim(), sonarr_api_key:$('#s-key').value.trim()}});
+        $('#testres').innerHTML = `<span class="pass">Connected to ${esc(r.appName||'Sonarr')} ${esc(r.version)}</span>`; }
+  catch(e){ $('#testres').innerHTML = `<span style="color:var(--err)">${esc(e.message)}</span>`; }
+};
+$('#btn-save').onclick = async () => {
+  const c = SETTINGS.criteria;
+  const body = {
+    sonarr_url: $('#s-url').value.trim(), sonarr_api_key: $('#s-key').value.trim(), scan_mode: $('#s-mode').value,
+    path_mappings: $$('#maps .maprow').map(r=>{const i=r.querySelectorAll('input'); return {sonarr:i[0].value.trim(), local:i[1].value.trim()};}).filter(m=>m.sonarr&&m.local),
+    criteria: {...c, audio_mode:$('#s-amode').value, subtitle_mode:$('#s-smode').value, require_original_audio:$('#s-orig').checked,
+               undetermined_audio_as:$('#s-und').value, count_external_subs:$('#s-ext').checked, ignore_forced_subs:$('#s-forced').checked,
+               min_resolution:$('#s-minres').value},
+    action_unmonitor: $('#s-unmon').checked, action_remonitor: $('#s-remon').checked, series_tag: $('#s-tag').value.trim(),
+    series_profile_id: +$('#s-profile').value, auto_apply: $('#s-auto').checked,
+    scan_interval_hours: +$('#s-interval').value || 0, excluded_series: SETTINGS.excluded_series,
+    download_folders: $$('#dlfolders input').map(i=>i.value.trim()).filter(Boolean),
+    download_check_criteria: $('#s-dlcrit').checked, download_check_regression: $('#s-dlreg').checked,
+    download_regression: {audio:$('#s-dlra').checked, subtitles:$('#s-dlrs').checked, resolution:$('#s-dlrr').checked},
+    download_regression_scope: $('#s-dlscope').value, download_min_age_minutes: +$('#s-dlage').value || 0,
+    download_remove_empty_folders: $('#s-dlempty').checked, download_scheduled: $('#s-dlsched').checked,
+  };
+  try { const r = await api('/api/settings', {method:'POST', body});
+        showSettings(r.settings); toast('Settings saved' + (r.reevaluated ? ` · ${r.reevaluated} file results changed` : ''));
+        loadFiles(); loadSonarrLists(); }
+  catch(e){ toast(e.message, true); }
+};
+
+// ----------------------------------------------------------- downloads
+let DLS=[], DVIEW=[], dsel=new Set(), dquick='';
+const fmtSize = b => b>=1e9 ? (b/1e9).toFixed(2)+' GB' : b>=1e6 ? (b/1e6).toFixed(0)+' MB' : Math.max(1,Math.round(b/1e3))+' KB';
+const dverdict = d => d.dismissed ? 'dismissed' : d.verdict;
+async function loadDownloads(){
+  DLS = await api('/api/downloads');
+  const paths = new Set(DLS.map(d=>d.path)); [...dsel].forEach(p=>{ if(!paths.has(p)) dsel.delete(p); });
+  const reasons=new Set(); DLS.forEach(d=>d.reasons.forEach(r=>reasons.add(r.replace(/:.*$/,'').replace(/\s*\(.*$/,''))));
+  fillSelect('#d-reason', [...reasons].sort().map(r=>[r,r]), 'Any reason');
+  const c = v => DLS.filter(d=>dverdict(d)===v).length;
+  $('#d-total').textContent=DLS.length; $('#d-keep').textContent=c('keep'); $('#d-remove').textContent=c('remove');
+  $('#d-unmatched').textContent=c('unmatched'); $('#d-dismissed').textContent=c('dismissed');
+  renderDownloads();
+}
+$$('[data-dq]').forEach(c => c.onclick = () => { $('#d-verdict').value = c.dataset.dq; renderDownloads(); });
+['#d-q','#d-verdict','#d-reason'].forEach(s => $(s).addEventListener(s==='#d-q'?'input':'change', renderDownloads));
+function renderDownloads(){
+  const q=$('#d-q').value.toLowerCase(), v=$('#d-verdict').value, re=$('#d-reason').value;
+  DVIEW = DLS.filter(d => (!q || d.rel.toLowerCase().includes(q) || (d.series||'').toLowerCase().includes(q)) &&
+    (!v || dverdict(d)===v) && (!re || d.reasons.some(r=>r.startsWith(re))));
+  const want = SETTINGS ? SETTINGS.criteria : {audio_languages:[],subtitle_languages:[]};
+  const chips = (arr, wantList) => arr.length ? arr.map(x=>{const l=x.replace(/[*+]/g,''); return `<span class="chip ${wantList.includes(l)&&!x.includes('*')?'hit':''}" title="${esc(LANG[l]||l)}">${esc(x)}</span>`}).join('') : '<span class="muted">–</span>';
+  $('#d-rows').innerHTML = DVIEW.map(d => `
+    <tr class="${d.dismissed?'dismissed':''}">
+      <td><input type="checkbox" data-p="${esc(d.path)}" ${dsel.has(d.path)?'checked':''}></td>
+      <td>${esc(d.rel.split('/').pop())}<div class="small muted" title="${esc(d.path)}">${d.rel.includes('/')?esc(d.rel.slice(0,d.rel.lastIndexOf('/')))+' · ':''}${fmtSize(d.size)}</div></td>
+      <td>${d.matched ? `${esc(d.series)}<div class="small muted">${esc(d.episode)}</div>` : '<span class="muted">Not matched</span>'}</td>
+      <td>${esc(d.resolution)}<div class="small muted">${esc(d.dims)}</div></td>
+      <td>${chips(d.audio, want.audio_languages)}</td>
+      <td>${chips(d.subs, want.subtitle_languages)}</td>
+      <td class="libcmp">${d.library.length ? d.library.map(l=>`${esc(l.resolution)} · audio ${esc(l.audio.join('/')||'–')} · subs ${esc(l.subs.join('/')||'–')}`).join('<br>') : (d.matched?'Not in library yet':'')}</td>
+      <td>${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Meets minimums · not matched</span>' : '<span class="pass">OK</span>'}
+          ${d.reasons.map(r=>`<div class="reason">${esc(r)}</div>`).join('')}
+          ${d.error?`<div class="reason" style="color:var(--err)">${esc(d.error)}</div>`:''}</td>
+    </tr>`).join('') || `<tr><td colspan="8" class="empty">${DLS.length ? 'No files match these filters.' : 'No downloads checked yet. Add a download folder under Settings, then click <b>Check download folders</b>.'}</td></tr>`;
+  $('#d-countline').textContent = `${DVIEW.length} of ${DLS.length} files shown` + (dsel.size?` · ${dsel.size} selected`:'');
+  $('#d-delsel').disabled = !dsel.size; $('#d-keepsel').disabled = !dsel.size;
+  const allKept = dsel.size && DLS.filter(d=>dsel.has(d.path)).every(d=>d.dismissed);
+  $('#d-keepsel').textContent = allKept ? 'Un-keep selected' : 'Keep selected';
+  $('#d-selall').checked = DVIEW.length>0 && DVIEW.every(d=>dsel.has(d.path));
+}
+$('#d-rows').addEventListener('change', e => { const p=e.target.dataset.p; if(!p) return; e.target.checked?dsel.add(p):dsel.delete(p); renderDownloads(); });
+$('#d-selall').onchange = e => { DVIEW.forEach(d => e.target.checked?dsel.add(d.path):dsel.delete(d.path)); renderDownloads(); };
+$('#d-selmarked').onclick = () => { dsel = new Set(DLS.filter(d=>dverdict(d)==='remove').map(d=>d.path)); renderDownloads(); };
+$('#d-scan').onclick = async () => {
+  try { const r = await api('/api/downloads/scan', {method:'POST', body:{}}); toast(r.started?'Checking download folders…':'A job is already running'); poll(); }
+  catch(e){ toast(e.message, true); }
+};
+$('#d-keepsel').onclick = async () => {
+  const unkeep = $('#d-keepsel').textContent.startsWith('Un');
+  await api('/api/downloads/dismiss', {method:'POST', body:{paths:[...dsel], dismissed:!unkeep}});
+  toast(unkeep ? `${dsel.size} file(s) back under review` : `${dsel.size} file(s) kept and taken off the removal list`); dsel.clear(); loadDownloads();
+};
+$('#d-delsel').onclick = () => {
+  const items = DLS.filter(d=>dsel.has(d.path));
+  const notMarked = items.filter(d=>dverdict(d)!=='remove').length;
+  $('#delbody').innerHTML = `<p><b>${items.length}</b> file(s), ${fmtSize(items.reduce((a,d)=>a+d.size,0))}</p>` +
+    (notMarked ? `<p style="color:var(--bad)">${notMarked} of these are <b>not</b> marked for removal.</p>` : '') +
+    `<ul>${items.map(d=>`<li><code>${esc(d.rel)}</code>${d.reasons[0]?` <span class="small muted">· ${esc(d.reasons[0])}</span>`:''}</li>`).join('')}</ul>`;
+  $('#delack').checked=false; $('#del-go').disabled=true; $('#deldlg').showModal();
+};
+$('#delack').onchange = e => $('#del-go').disabled = !e.target.checked;
+$('#del-cancel').onclick = () => $('#deldlg').close();
+$('#del-go').onclick = async () => {
+  $('#deldlg').close();
+  try {
+    const r = await api('/api/downloads/delete', {method:'POST', body:{paths:[...dsel], confirm:'DELETE'}});
+    toast(`Deleted ${r.deleted.length} file(s)` + (r.refused.length?` · ${r.refused.length} skipped: ${r.refused[0].why}`:''), !!r.refused.length);
+    dsel.clear(); loadDownloads();
+  } catch(e){ toast(e.message, true); }
+};
+
+// ------------------------------------------------------------ activity
+async function loadActs(){
+  const acts = await api('/api/actions');
+  $('#acts').innerHTML = acts.map(a=>`<tr>
+    <td class="small">${new Date(a.ts*1000).toLocaleString()}</td>
+    <td>${esc(a.label)}${a.undone?' <span class="muted small">(undone)</span>':''}</td>
+    <td class="small muted">${esc((a.payload.items||[]).slice(0,8).join(', '))}${(a.payload.items||[]).length>8?' …':''}</td>
+    <td>${['unmonitor','remonitor','tag','profile'].includes(a.kind)&&!a.undone?`<button class="warn" data-undo="${a.id}">Undo</button>`:''}</td>
+  </tr>`).join('') || '<tr><td colspan="4" class="empty">No changes made yet.</td></tr>';
+}
+$('#acts').onclick = async e => { const id=e.target.dataset.undo; if(!id) return;
+  if(!confirm('Undo this change in Sonarr?')) return;
+  try { await api('/api/undo', {method:'POST', body:{action_id:+id}}); toast('Undone'); loadActs(); loadFiles(); }
+  catch(err){ toast(err.message, true); } };
+
+// ---------------------------------------------------------------- boot
+(async () => {
+  META = await api('/api/meta');
+  META.languages.forEach(l => LANG[l.code]=l.name); LANG.und='Undetermined';
+  $('#f-res').innerHTML = '<option value="">Any resolution</option>' +
+    META.resolutions.map(r=>`<option value="${r}">${r}</option>`).join('') +
+    META.resolutions.slice(0,-1).map(r=>`<option value="<${r}">Below ${r}</option>`).join('');
+  const s = await api('/api/settings');
+  showSettings(s);
+  await loadFiles(); loadDownloads();
+  if (!s.sonarr_url) $('nav button[data-tab=settings]').click(); else loadSonarrLists();
+  poll();
+})();
+</script>
+</body>
+</html>
