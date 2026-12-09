@@ -142,6 +142,24 @@ DEFAULT_CRITERIA = {
 }
 
 
+def is_undubbed(settings, series_id, series_type):
+    """Undubbed applies only to series Sonarr has typed as anime."""
+    return (str(series_type or "").lower() == "anime"
+            and series_id in set(settings.get("undubbed_series") or []))
+
+
+def effective_criteria(settings, series_id=None, series_type=None):
+    """Criteria for one series. Undubbed anime never had an English (or any
+    other) dub, so audio-language rules are skipped. Subtitle rules are skipped
+    too unless the user keeps them for undubbed titles."""
+    crit = dict(settings["criteria"])
+    if is_undubbed(settings, series_id, series_type):
+        crit.update(audio_languages=[], require_original_audio=False)
+        if not settings.get("undubbed_require_subs"):
+            crit["subtitle_languages"] = []
+    return crit
+
+
 def evaluate(meta, criteria, original_language=None):
     """meta: dict with audio[{lang}], subs[{lang, forced, external}], width, height.
     Returns (passed, [reasons why it failed])."""

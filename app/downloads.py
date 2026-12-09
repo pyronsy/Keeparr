@@ -10,7 +10,7 @@ import re
 import time
 
 from . import scanner
-from .rules import evaluate, lang_name, norm_lang, res_tier, tier_rank
+from .rules import effective_criteria, evaluate, is_undubbed, lang_name, norm_lang, res_tier, tier_rank
 from .sonarr import SonarrError
 
 VIDEO_EXTS = {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".webm"}
@@ -109,26 +109,36 @@ def _rank(meta):
     return label, rank
 
 
-def regressions(dl_meta, lib_meta, settings):
+def compare(dl_meta, lib_meta, settings):
+    """How a download differs from the library copy of the same episode."""
     crit = settings["criteria"]
-    checks = settings.get("download_regression") or {}
-    scope = settings.get("download_regression_scope", "all")
     da, ds = _lang_sets(dl_meta, crit)
     la, ls = _lang_sets(lib_meta, crit)
-    if scope == "criteria":
+    if settings.get("download_regression_scope", "all") == "criteria":
         la &= {norm_lang(x) for x in crit.get("audio_languages", [])}
         ls &= {norm_lang(x) for x in crit.get("subtitle_languages", [])}
+    dl_label, dl_rank = _rank(dl_meta)
+    lib_label, lib_rank = _rank(lib_meta)
+    return {"drops_audio": sorted(la - da), "drops_subs": sorted(ls - ds),
+            "dl_label": dl_label, "dl_rank": dl_rank, "lib_label": lib_label, "lib_rank": lib_rank}
+
+
+def regressions(c, settings):
+    checks = settings.get("download_regression") or {}
     out = []
-    if checks.get("audio", True) and (la - da):
-        out.append("Drops audio the library copy has: " + ", ".join(lang_name(x) for x in sorted(la - da)))
-    if checks.get("subtitles", True) and (ls - ds):
-        out.append("Drops subtitles the library copy has: " + ", ".join(lang_name(x) for x in sorted(ls - ds)))
-    if checks.get("resolution", True):
-        dl_label, dl_rank = _rank(dl_meta)
-        lib_label, lib_rank = _rank(lib_meta)
-        if dl_rank and lib_rank and dl_rank < lib_rank:
-            out.append("Lower resolution than library copy (%s vs %s)" % (dl_label, lib_label))
+    if checks.get("audio", True) and c["drops_audio"]:
+        out.append("Drops audio the library copy has: " + ", ".join(lang_name(x) for x in c["drops_audio"]))
+    if checks.get("subtitles", True) and c["drops_subs"]:
+        out.append("Drops subtitles the library copy has: " + ", ".join(lang_name(x) for x in c["drops_subs"]))
+    if checks.get("resolution", True) and c["dl_rank"] and c["lib_rank"] and c["dl_rank"] < c["lib_rank"]:
+        out.append("Lower resolution than library copy (%s vs %s)" % (c["dl_label"], c["lib_label"]))
     return out
+
+
+def is_resolution_upgrade(c):
+    """Same (or more) languages as the library copy, at a higher resolution."""
+    return (not c["drops_audio"] and not c["drops_subs"]
+            and c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"])
 
 
 def summarize(meta):
@@ -170,10 +180,8 @@ def scan(db, sonarr, settings, status):
                 status["done"] += 1
                 continue
         rec["meta"] = meta
-        reasons = []
-        if settings.get("download_check_criteria", True):
-            ok, why = evaluate(meta, crit)
-            reasons += ["Below minimum: " + r for r in why]
+        below = []      # shortfalls against the user's minimum requirements
+        undubbed = False
         # match + compare with library
         library = []
         m = None
@@ -190,10 +198,17 @@ def scan(db, sonarr, settings, status):
                 lab += "-E%02d" % eps[-1].get("episodeNumber", 0)
             rec["episode_label"] = lab
             ol = s.get("originalLanguage")
-            if settings.get("download_check_criteria", True) and crit.get("require_original_audio"):
-                ok, why = evaluate(meta, {**crit, "audio_languages": [], "subtitle_languages": [],
-                                          "min_resolution": ""}, ol.get("name") if isinstance(ol, dict) else ol)
-                reasons += ["Below minimum: " + r for r in why]
+            if settings.get("download_check_criteria", True):
+                ok, why = evaluate(meta, effective_criteria(settings, s.get("id"), s.get("seriesType")),
+                                   ol.get("name") if isinstance(ol, dict) else ol)
+                below += ["Below minimum: " + r for r in why]
+            undubbed = is_undubbed(settings, s.get("id"), s.get("seriesType"))
+        elif settings.get("download_check_criteria", True):
+            ok, why = evaluate(meta, crit)
+            below += ["Below minimum: " + r for r in why]
+        if m:
+            missing_eps = [e for e in eps if not e.get("episodeFileId")]
+            comparisons = []
             for fid in sorted({e.get("episodeFileId") for e in eps if e.get("episodeFileId")}):
                 lib = lib_cache.get(fid)
                 if lib is None:
@@ -209,12 +224,39 @@ def scan(db, sonarr, settings, status):
                     lib_cache[fid] = lib
                 if lib.get("meta"):
                     library.append({"file_id": fid, **summarize(lib["meta"])})
-                    if settings.get("download_check_regression", True):
-                        reasons += [r for r in regressions(meta, lib["meta"], settings) if r not in reasons]
+                    comparisons.append(compare(meta, lib["meta"], settings))
+                else:
+                    missing_eps.append({"episodeFileId": fid})   # library copy unreadable: treat as missing
+        reasons, notes = [], []
+        if not m:
+            # Can't tell whether the episode is in the library, so never mark it.
+            verdict, notes = "unmatched", below
+        elif missing_eps or not comparisons:
+            # Covers at least one episode the library doesn't have yet: always keep.
+            verdict, notes = "new", below
+        else:
+            regs = []
+            if settings.get("download_check_regression", True):
+                for c in comparisons:
+                    regs += [r for r in regressions(c, settings) if r not in regs]
+            if regs:
+                verdict, reasons = "remove", regs + below
+            elif all(is_resolution_upgrade(c) for c in comparisons):
+                # Same languages as the library copy, better resolution: an upgrade.
+                c = comparisons[0]
+                verdict = "keep"
+                notes = ["Resolution upgrade over library copy (%s → %s)" % (c["lib_label"], c["dl_label"])] + below
+            elif below:
+                verdict, reasons = "remove", below
+            else:
+                verdict = "keep"
+        if undubbed:
+            notes.append("Undubbed series: audio language rules skipped")
         rec["library"] = library
         rec["matched"] = bool(m)
         rec["reasons"] = reasons
-        rec["verdict"] = "remove" if reasons else ("keep" if m else "unmatched")
+        rec["notes"] = notes
+        rec["verdict"] = verdict
         db.upsert_download(rec)
         counts["files"] += 1
         counts["remove"] += int(rec["verdict"] == "remove" and not rec["dismissed"])

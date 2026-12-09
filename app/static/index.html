@@ -65,6 +65,9 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
 .browser .list div:hover{background:var(--panel2)}
 .browser .list div.sel{background:#1d3a4a}
 .browser .sc button{font-size:12px;padding:3px 8px}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px;background:#3a2f55;color:#cdb8ff}
+.dubbtn{font-size:11px;padding:1px 7px;margin-left:4px;border-radius:4px;vertical-align:1px}
+.dubbtn.on{background:#3a2f55;border-color:#7d63c9;color:#e2d6ff}
 .empty{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -102,6 +105,7 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
     <select id="f-sub"><option value="">Any subtitles</option></select>
     <select id="f-mon"><option value="">Monitored: any</option><option value="1">Monitored</option><option value="0">Unmonitored</option></select>
     <select id="f-reason"><option value="">Any failure reason</option></select>
+    <select id="f-type"><option value="">Any series type</option><option value="anime">Anime</option><option value="undubbed">Anime: undubbed</option><option value="dubbed">Anime: not undubbed</option><option value="standard">Not anime</option></select>
     <button id="f-clear">Clear</button>
     <span class="spacer"></span>
     <button id="btn-scan">Scan library</button>
@@ -134,12 +138,13 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
     <div class="card" data-dq=""><div class="n" id="d-total">0</div><div class="l">Downloaded files</div></div>
     <div class="card ok" data-dq="keep"><div class="n" id="d-keep">0</div><div class="l">OK to import</div></div>
     <div class="card bad" data-dq="remove"><div class="n" id="d-remove">0</div><div class="l">Marked for removal</div></div>
+    <div class="card" data-dq="new"><div class="n" id="d-new">0</div><div class="l">New: not in library</div></div>
     <div class="card" data-dq="unmatched"><div class="n" id="d-unmatched">0</div><div class="l">Not matched in Sonarr</div></div>
     <div class="card" data-dq="dismissed"><div class="n" id="d-dismissed">0</div><div class="l">Kept by you</div></div>
   </div>
   <div class="toolbar">
     <input id="d-q" placeholder="Search file / series…" style="min-width:220px">
-    <select id="d-verdict"><option value="">Any result</option><option value="remove">Marked for removal</option><option value="keep">OK to import</option><option value="unmatched">Not matched</option><option value="error">Could not read</option><option value="dismissed">Kept by you</option></select>
+    <select id="d-verdict"><option value="">Any result</option><option value="remove">Marked for removal</option><option value="keep">OK to import</option><option value="new">New: not in library</option><option value="unmatched">Not matched</option><option value="error">Could not read</option><option value="dismissed">Kept by you</option></select>
     <select id="d-reason"><option value="">Any reason</option></select>
     <span class="spacer"></span>
     <button id="d-scan">Check download folders</button>
@@ -183,6 +188,9 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
       <label>External subtitles</label><label class="muted"><input type="checkbox" id="s-ext"> Count sidecar files (.srt/.ass…) next to the video</label>
       <label>Forced subtitles</label><label class="muted"><input type="checkbox" id="s-forced"> Ignore forced-only tracks when checking subtitles</label>
       <label>Minimum resolution</label><select id="s-minres"><option value="">Any</option></select>
+      <label>Undubbed anime</label><div><div class="chips" id="ch-undub"></div>
+        <div class="small muted" style="margin-top:6px">Anime series that were never made with an English (or any other) dub. Audio language rules are skipped for these, so files pass once they reach the minimum resolution. Only series Sonarr marks as <i>Anime</i> are listed. You can also toggle this from the Library tab.</div></div>
+      <label>Undubbed: subtitles</label><label class="muted"><input type="checkbox" id="s-undubsubs"> Still apply the subtitle rules to undubbed series</label>
     </div>
   </section>
 
@@ -331,9 +339,9 @@ $$('[data-quick]').forEach(c => c.onclick = () => {
   $('#f-status').value = c.dataset.quick==='pass'||c.dataset.quick==='fail' ? c.dataset.quick : '';
   page=0; render();
 });
-['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason'].forEach(s =>
+['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason','#f-type'].forEach(s =>
   $(s).addEventListener(s==='#f-q'?'input':'change', ()=>{ if(s!=='#f-q') quick=''; page=0; render(); }));
-$('#f-clear').onclick = () => { ['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason'].forEach(s=>$(s).value=''); quick=''; page=0; render(); };
+$('#f-clear').onclick = () => { ['#f-q','#f-series','#f-status','#f-res','#f-audio','#f-sub','#f-mon','#f-reason','#f-type'].forEach(s=>$(s).value=''); quick=''; page=0; render(); };
 $('#pagesize').onchange = ()=>{page=0; render();};
 $('#prev').onclick = ()=>{ if(page>0){page--; render();} };
 $('#next').onclick = ()=>{ page++; render(); };
@@ -342,7 +350,7 @@ $$('th[data-sort]').forEach(th => th.onclick = () => {
 
 function filtered(){
   const q=$('#f-q').value.toLowerCase(), se=$('#f-series').value, st=$('#f-status').value, rs=$('#f-res').value,
-        au=$('#f-audio').value, su=$('#f-sub').value, mo=$('#f-mon').value, re=$('#f-reason').value;
+        au=$('#f-audio').value, su=$('#f-sub').value, mo=$('#f-mon').value, re=$('#f-reason').value, ty=$('#f-type').value;
   return FILES.filter(f =>
     (!q || f.series.toLowerCase().includes(q) || (f.path||'').toLowerCase().includes(q)) &&
     (!se || f.series===se) &&
@@ -352,6 +360,7 @@ function filtered(){
     (!su || (su==='__none' ? !f.subs.length : f.subs.some(s=>s.replace(/[*+]/g,'')===su))) &&
     (!mo || (mo==='1') === f.monitored) &&
     (!re || f.reasons.some(r=>r.startsWith(re))) &&
+    (!ty || (ty==='anime' ? f.anime : ty==='undubbed' ? f.undubbed : ty==='dubbed' ? (f.anime && !f.undubbed) : !f.anime)) &&
     (quick!=='pending' || (f.passed && f.monitored)) &&
     (quick!=='keeparr' || f.keeparr_unmonitored));
 }
@@ -367,7 +376,7 @@ function render(){
   const rows = VIEW.slice(page*size, page*size+size).map(f => `
     <tr>
       <td><input type="checkbox" data-id="${f.id}" ${selected.has(f.id)?'checked':''}></td>
-      <td>${esc(f.series)}<div class="small muted" title="${esc(f.path)}">${esc((f.path||'').split(/[\\/]/).pop())}</div></td>
+      <td>${esc(f.series)}${f.anime ? `<span class="tag">Anime</span><button class="dubbtn ${f.undubbed?'on':''}" data-dub="${f.series_id}" data-on="${f.undubbed?1:0}" title="${f.undubbed?'Undubbed: audio language rules are skipped for this series. Click to clear.':'Mark as never dubbed: skip audio language rules for this series'}">${f.undubbed?'Undubbed ✓':'Mark undubbed'}</button>` : ''}<div class="small muted" title="${esc(f.path)}">${esc((f.path||'').split(/[\\/]/).pop())}</div></td>
       <td>${esc(f.episode)}</td>
       <td>${esc(f.resolution)}<div class="small muted">${esc(f.dims)}${f.video_codec?' · '+esc(f.video_codec):''}</div></td>
       <td>${f.audio.length ? f.audio.map(a=>`<span class="chip ${want.audio_languages.includes(a)?'hit':''}" title="${esc(LANG[a]||a)}">${esc(a)}</span>`).join('') : '<span class="muted">–</span>'}</td>
@@ -383,6 +392,16 @@ function render(){
   $('#btn-apply-sel').classList.toggle('hidden', !selected.size);
   $('#selall').checked = VIEW.length>0 && VIEW.every(f=>selected.has(f.id));
 }
+$('#rows').addEventListener('click', async e => {
+  const b = e.target.closest('[data-dub]'); if (!b) return;
+  const on = b.dataset.on !== '1', name = FILES.find(f=>f.series_id==+b.dataset.dub)?.series || 'this series';
+  try {
+    const r = await api('/api/undubbed', {method:'POST', body:{series_id:+b.dataset.dub, undubbed:on}});
+    SETTINGS = r.settings; showSettings(r.settings);
+    toast(`${name}: ${on?'marked Undubbed':'Undubbed cleared'}` + (r.reevaluated?` · ${r.reevaluated} file results changed`:''));
+    loadFiles();
+  } catch(err){ toast(err.message, true); }
+});
 $('#rows').addEventListener('change', e => { const id=+e.target.dataset.id; if(!id) return;
   e.target.checked ? selected.add(id) : selected.delete(id); render(); });
 $('#selall').onchange = e => { VIEW.forEach(f => e.target.checked ? selected.add(f.id) : selected.delete(f.id)); render(); };
@@ -528,6 +547,12 @@ $('#adddl').onclick = async () => {
   if (p && !$$('#dlfolders input').some(i=>i.value.trim()===p)) dlRow(p);
 };
 let drawExcl=null;
+function drawUndub(){
+  // Anime series from Sonarr when available, else from scanned files.
+  let anime = SERIES.filter(x=>String(x.seriesType).toLowerCase()==='anime').map(x=>[x.id, x.title]);
+  if (!anime.length) { const m=new Map(); FILES.filter(f=>f.anime).forEach(f=>m.set(f.series_id, f.series)); anime=[...m]; }
+  chipPicker($('#ch-undub'), SETTINGS.undubbed_series, anime);
+}
 function showSettings(s){
   SETTINGS=s; const c=s.criteria;
   $('#s-url').value=s.sonarr_url; $('#s-key').value=s.sonarr_api_key; $('#s-mode').value=s.scan_mode;
@@ -545,6 +570,7 @@ function showSettings(s){
   $('#s-auto').checked=s.auto_apply; $('#s-interval').value=s.scan_interval_hours;
   $('#hookurl').textContent = `${location.origin}/api/webhook?token=${s.webhook_token}`;
   drawExcl = chipPicker($('#ch-excl'), s.excluded_series, SERIES.map(x=>[x.id, x.title]));
+  drawUndub(); $('#s-undubsubs').checked = !!s.undubbed_require_subs;
   fillProfiles();
   $('#dlfolders').innerHTML=''; (s.download_folders||[]).forEach(dlRow);
   $('#s-dlcrit').checked=s.download_check_criteria; $('#s-dlreg').checked=s.download_check_regression;
@@ -559,7 +585,7 @@ function fillProfiles(){
 async function loadSonarrLists(){
   if (!SETTINGS?.sonarr_url) return;
   try { [PROFILES, SERIES] = await Promise.all([api('/api/sonarr/profiles'), api('/api/sonarr/series')]);
-        fillProfiles(); drawExcl = chipPicker($('#ch-excl'), SETTINGS.excluded_series, SERIES.map(x=>[x.id, x.title])); }
+        fillProfiles(); drawExcl = chipPicker($('#ch-excl'), SETTINGS.excluded_series, SERIES.map(x=>[x.id, x.title])); drawUndub(); }
   catch(e){ /* Sonarr not reachable yet */ }
 }
 $('#btn-test').onclick = async () => {
@@ -579,6 +605,7 @@ $('#btn-save').onclick = async () => {
     action_unmonitor: $('#s-unmon').checked, action_remonitor: $('#s-remon').checked, series_tag: $('#s-tag').value.trim(),
     series_profile_id: +$('#s-profile').value, auto_apply: $('#s-auto').checked,
     scan_interval_hours: +$('#s-interval').value || 0, excluded_series: SETTINGS.excluded_series,
+    undubbed_series: SETTINGS.undubbed_series, undubbed_require_subs: $('#s-undubsubs').checked,
     download_folders: $$('#dlfolders input').map(i=>i.value.trim()).filter(Boolean),
     download_check_criteria: $('#s-dlcrit').checked, download_check_regression: $('#s-dlreg').checked,
     download_regression: {audio:$('#s-dlra').checked, subtitles:$('#s-dlrs').checked, resolution:$('#s-dlrr').checked},
@@ -598,11 +625,11 @@ const dverdict = d => d.dismissed ? 'dismissed' : d.verdict;
 async function loadDownloads(){
   DLS = await api('/api/downloads');
   const paths = new Set(DLS.map(d=>d.path)); [...dsel].forEach(p=>{ if(!paths.has(p)) dsel.delete(p); });
-  const reasons=new Set(); DLS.forEach(d=>d.reasons.forEach(r=>reasons.add(r.replace(/:.*$/,'').replace(/\s*\(.*$/,''))));
+  const reasons=new Set(); DLS.forEach(d=>[...d.reasons, ...d.notes].forEach(r=>reasons.add(r.replace(/:.*$/,'').replace(/\s*\(.*$/,''))));
   fillSelect('#d-reason', [...reasons].sort().map(r=>[r,r]), 'Any reason');
   const c = v => DLS.filter(d=>dverdict(d)===v).length;
   $('#d-total').textContent=DLS.length; $('#d-keep').textContent=c('keep'); $('#d-remove').textContent=c('remove');
-  $('#d-unmatched').textContent=c('unmatched'); $('#d-dismissed').textContent=c('dismissed');
+  $('#d-unmatched').textContent=c('unmatched'); $('#d-new').textContent=c('new'); $('#d-dismissed').textContent=c('dismissed');
   renderDownloads();
 }
 $$('[data-dq]').forEach(c => c.onclick = () => { $('#d-verdict').value = c.dataset.dq; renderDownloads(); });
@@ -610,7 +637,7 @@ $$('[data-dq]').forEach(c => c.onclick = () => { $('#d-verdict').value = c.datas
 function renderDownloads(){
   const q=$('#d-q').value.toLowerCase(), v=$('#d-verdict').value, re=$('#d-reason').value;
   DVIEW = DLS.filter(d => (!q || d.rel.toLowerCase().includes(q) || (d.series||'').toLowerCase().includes(q)) &&
-    (!v || dverdict(d)===v) && (!re || d.reasons.some(r=>r.startsWith(re))));
+    (!v || dverdict(d)===v) && (!re || [...d.reasons, ...d.notes].some(r=>r.startsWith(re))));
   const want = SETTINGS ? SETTINGS.criteria : {audio_languages:[],subtitle_languages:[]};
   const chips = (arr, wantList) => arr.length ? arr.map(x=>{const l=x.replace(/[*+]/g,''); return `<span class="chip ${wantList.includes(l)&&!x.includes('*')?'hit':''}" title="${esc(LANG[l]||l)}">${esc(x)}</span>`}).join('') : '<span class="muted">–</span>';
   $('#d-rows').innerHTML = DVIEW.map(d => `
@@ -622,8 +649,9 @@ function renderDownloads(){
       <td>${chips(d.audio, want.audio_languages)}</td>
       <td>${chips(d.subs, want.subtitle_languages)}</td>
       <td class="libcmp">${d.library.length ? d.library.map(l=>`${esc(l.resolution)} · audio ${esc(l.audio.join('/')||'–')} · subs ${esc(l.subs.join('/')||'–')}`).join('<br>') : (d.matched?'Not in library yet':'')}</td>
-      <td>${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Meets minimums · not matched</span>' : '<span class="pass">OK</span>'}
+      <td>${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Not matched · not marked</span>' : d.verdict==='new' ? '<span class="pass">New episode</span>' : '<span class="pass">OK</span>'}
           ${d.reasons.map(r=>`<div class="reason">${esc(r)}</div>`).join('')}
+          ${d.notes.map(r=>`<div class="reason" style="opacity:.75">${r.startsWith('Below')?'Note: ':''}${esc(r)}</div>`).join('')}
           ${d.error?`<div class="reason" style="color:var(--err)">${esc(d.error)}</div>`:''}</td>
     </tr>`).join('') || `<tr><td colspan="8" class="empty">${DLS.length ? 'No files match these filters.' : 'No downloads checked yet. Add a download folder under Settings, then click <b>Check download folders</b>.'}</td></tr>`;
   $('#d-countline').textContent = `${DVIEW.length} of ${DLS.length} files shown` + (dsel.size?` · ${dsel.size} selected`:'');

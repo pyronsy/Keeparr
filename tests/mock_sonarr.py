@@ -7,9 +7,9 @@ from urllib.parse import parse_qs, urlparse
 KEY = "testkey"
 SERIES = [
     {"id": 1, "title": "Test Show", "sortTitle": "test show", "path": "/tv/Test Show", "tags": [],
-     "qualityProfileId": 1, "originalLanguage": {"id": 1, "name": "English"}},
+     "qualityProfileId": 1, "originalLanguage": {"id": 1, "name": "English"}, "seriesType": "standard"},
     {"id": 2, "title": "Anime Show", "sortTitle": "anime show", "path": "/tv/Anime Show", "tags": [],
-     "qualityProfileId": 1, "originalLanguage": {"id": 8, "name": "Japanese"}},
+     "qualityProfileId": 1, "originalLanguage": {"id": 8, "name": "Japanese"}, "seriesType": "anime"},
 ]
 
 
@@ -26,12 +26,13 @@ FILES = [
     ef(102, 1, 1, "Season 01/Test Show - S01E02.mkv", "1280x720", "eng", "", 720),
     ef(103, 1, 1, "Season 01/Test Show - S01E03.mkv", "1920x800", "jpn", "eng", 1080),
     ef(201, 2, 1, "Season 01/Anime Show - S01E01.mkv", "1920x1080", "eng/jpn", "eng", 1080),
-    ef(202, 2, 1, "Season 01/Anime Show - S01E02-E03.mkv", "1920x1080", "English / Japanese", "", 1080),
+    ef(202, 2, 1, "Season 01/Anime Show - S01E02-E03.mkv", "1920x1080", "Japanese", "", 1080),
 ]
 EPISODES = [
     {"id": 1001, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 1, "episodeFileId": 101, "monitored": True},
     {"id": 1002, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 2, "episodeFileId": 102, "monitored": True},
     {"id": 1003, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 3, "episodeFileId": 103, "monitored": True},
+    {"id": 1004, "seriesId": 1, "seasonNumber": 1, "episodeNumber": 4, "episodeFileId": 0, "monitored": True},
     {"id": 2001, "seriesId": 2, "seasonNumber": 1, "episodeNumber": 1, "episodeFileId": 201, "monitored": True},
     {"id": 2002, "seriesId": 2, "seasonNumber": 1, "episodeNumber": 2, "episodeFileId": 202, "monitored": True},
     {"id": 2003, "seriesId": 2, "seasonNumber": 1, "episodeNumber": 3, "episodeFileId": 202, "monitored": True},

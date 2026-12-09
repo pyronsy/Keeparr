@@ -4,7 +4,7 @@ import time
 import traceback
 
 from . import downloads, scanner
-from .rules import evaluate, res_tier
+from .rules import effective_criteria, evaluate, is_undubbed, res_tier
 from .sonarr import Sonarr, SonarrError
 
 
@@ -111,7 +111,7 @@ class Engine:
                 **downloads.summarize(m), "dims": "%sx%s" % (m.get("width") or "?", m.get("height") or "?"),
                 "matched": d["matched"], "series": d["series_title"], "series_id": d["series_id"],
                 "episode": d["episode_label"], "library": d["library"], "verdict": d["verdict"],
-                "reasons": d["reasons"], "error": d["error"], "dismissed": d["dismissed"],
+                "reasons": d["reasons"], "notes": d["notes"], "error": d["error"], "dismissed": d["dismissed"],
                 "scanned_at": d["scanned_at"]}
 
     def scan_series(self, sonarr, series, settings):
@@ -125,7 +125,8 @@ class Engine:
                 by_file.setdefault(e["episodeFileId"], []).append(e)
         ol = series.get("originalLanguage")
         original_language = ol.get("name") if isinstance(ol, dict) else ol
-        crit = settings["criteria"]
+        stype = series.get("seriesType")
+        crit = effective_criteria(settings, sid, stype)
         for f in files:
             cached = self.db.get_file(f["id"])
             cache = {"source": cached["source"], "sig": cached["sig"], "meta": cached["meta"]} if cached else None
@@ -141,15 +142,16 @@ class Engine:
                 "path": f.get("path") or f.get("relativePath"), "size": f.get("size") or 0,
                 "quality": q, "original_language": original_language,
                 "meta": meta, "source": source, "sig": sig, "scan_error": err,
-                "passed": passed, "reasons": reasons,
+                "passed": passed, "reasons": reasons, "series_type": stype,
             })
         self.db.prune_series(sid, {f["id"] for f in files})
         return len(files)
 
     def reevaluate(self):
-        crit = self.db.get_settings()["criteria"]
+        settings = self.db.get_settings()
         n = 0
         for f in self.db.all_files():
+            crit = effective_criteria(settings, f["series_id"], f.get("series_type"))
             passed, reasons = evaluate(f["meta"], crit, f["original_language"])
             if passed != f["passed"] or reasons != f["reasons"]:
                 self.db.update_eval(f["id"], passed, reasons)
@@ -263,7 +265,7 @@ class Engine:
 
     # ------------------------------------------------------------ summary
     @staticmethod
-    def file_view(f):
+    def file_view(f, settings=None):
         m = f["meta"] or {}
         label, _ = res_tier(m.get("width"), m.get("height"))
         if not label and m.get("quality_resolution"):
@@ -280,4 +282,6 @@ class Engine:
             "passed": f["passed"], "reasons": f["reasons"], "monitored": f["monitored"],
             "keeparr_unmonitored": f["keeparr_unmonitored"], "source": f["source"],
             "scan_error": f["scan_error"], "scanned_at": f["scanned_at"],
+            "anime": str(f.get("series_type") or "").lower() == "anime",
+            "undubbed": bool(settings) and is_undubbed(settings, f["series_id"], f.get("series_type")),
         }

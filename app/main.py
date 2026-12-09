@@ -137,7 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/status":
                 return self._send(200, engine.status)
             if p == "/api/files":
-                return self._send(200, [engine.file_view(f) for f in db.all_files()])
+                st = db.get_settings()
+                return self._send(200, [engine.file_view(f, st) for f in db.all_files()])
             if p == "/api/browse":
                 q = parse_qs(u.query)
                 path = q.get("path", [""])[0]
@@ -153,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/sonarr/profiles":
                 return self._send(200, engine.client().quality_profiles())
             if p == "/api/sonarr/series":
-                return self._send(200, [{"id": s["id"], "title": s["title"]}
+                return self._send(200, [{"id": s["id"], "title": s["title"], "seriesType": s.get("seriesType")}
                                         for s in sorted(engine.client().series(), key=lambda s: s.get("sortTitle", ""))])
             return self._err(404, "Not found")
         except SonarrError as e:
@@ -171,8 +172,9 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/settings":
                 old = db.get_settings()
                 s = db.save_settings(body)
-                changed = engine.reevaluate() if s["criteria"] != old["criteria"] else 0
-                dl_keys = [k for k in s if k.startswith("download_")] + ["criteria"]
+                eval_keys = ["criteria", "undubbed_series", "undubbed_require_subs"]
+                changed = engine.reevaluate() if any(s[k] != old.get(k) for k in eval_keys) else 0
+                dl_keys = [k for k in s if k.startswith("download_")] + eval_keys
                 if downloads.roots(s) and any(s[k] != old.get(k) for k in dl_keys):
                     engine.start("downloads-scan", engine.scan_downloads)   # re-check, never deletes
                 return self._send(200, {"settings": s, "reevaluated": changed})
@@ -183,6 +185,19 @@ class Handler(BaseHTTPRequestHandler):
                 from .sonarr import Sonarr
                 st = Sonarr(url, key, timeout=15).status()
                 return self._send(200, {"ok": True, "version": st.get("version"), "appName": st.get("appName")})
+            if p == "/api/undubbed":
+                # Toggle one series from the Library tab; only anime series qualify.
+                sid, on = int(body["series_id"]), bool(body.get("undubbed", True))
+                rows = db.files_for_series(sid)
+                if rows and str(rows[0].get("series_type") or "").lower() != "anime":
+                    return self._err(400, "Only series Sonarr marks as anime can be flagged Undubbed")
+                ids = [i for i in db.get_settings()["undubbed_series"] if i != sid] + ([sid] if on else [])
+                old = db.get_settings()
+                s = db.save_settings({"undubbed_series": ids})
+                changed = engine.reevaluate()
+                if downloads.roots(s):
+                    engine.start("downloads-scan", engine.scan_downloads)
+                return self._send(200, {"settings": s, "reevaluated": changed})
             if p == "/api/scan":
                 ids = body.get("series_ids")
                 ok = engine.start("scan", engine.scan, ids)

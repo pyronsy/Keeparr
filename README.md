@@ -59,6 +59,7 @@ If Keeparr sees the media at a different path than Sonarr does, add a **path map
 - **Untagged audio counts as**: many older rips leave audio tracks untagged (`und`). Pick a language here to treat those tracks as that language.
 - **Original-language audio**: also require audio in the series' original language (from Sonarr v4). Useful for anime that needs both dub and original audio.
 - **Forced subtitles**: forced-only tracks (signs and songs) don't count toward a subtitle requirement unless you untick this.
+- **Undubbed anime**: series that Sonarr marks as *Anime* get an **Anime** tag in the Library and a **Mark undubbed** button (also under Settings → Undubbed anime). Use it for titles that were never made with a dub. For undubbed series the audio language rules (and the original-language rule) are skipped, so a file stops needing reacquiring as soon as it reaches your minimum resolution. Subtitle rules are skipped too, unless you tick *Still apply the subtitle rules to undubbed series*. The flag can't be set on non-anime series, and the Library has a series-type filter (Anime / Undubbed / Not anime). On the Downloads tab, undubbed series get the same relaxed minimums, but a download that drops a language your library copy actually has is still marked.
 - **Resolution** is classed by width *or* height, so a letterboxed 1920×800 encode counts as 1080p.
 
 ### Download folder check
@@ -71,6 +72,17 @@ Keeparr can also check files waiting in your download folders, before or alongsi
 4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an audio or subtitle language the library copy has, or has a lower resolution. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Set *Languages to compare* to "Only languages listed in my rules" if you only care about the languages in your rules.
 
 Use **+ Add folder…** or **Browse…** to pick folders in a folder browser instead of typing paths. It shows the folders inside the Keeparr container, has shortcuts for common mount points, and warns you if a folder is read-only (meaning files there can be checked but not deleted).
+
+How a download is judged:
+
+| Situation | Result |
+|---|---|
+| Any covered episode has no file in the library yet | **New episode**: never marked. Any shortfalls against your minimums are shown as notes. |
+| Can't be matched to a Sonarr series/episode | **Not matched**: never marked. Shortfalls are shown as notes. |
+| Worse than the library copy (drops an audio/subtitle language, or lower resolution) | **Marked for removal** |
+| Same (or more) languages as the library copy at a **higher resolution** | **OK** (resolution upgrade), even if it still misses your minimums |
+| Otherwise fails your minimums | **Marked for removal** |
+| Otherwise | **OK** |
 
 Files are only **marked**. On the **Downloads** tab you can filter by result or reason, use *Select all marked for removal*, untick anything you want to keep, then click **Delete selected…** and confirm. You can also **Keep** a file to take it off the removal list.
 
