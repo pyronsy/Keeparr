@@ -52,7 +52,7 @@ Open `http://<host>:4949`, then:
 | ffprobe | Yes | Reads the file itself, including forced flags and sidecar subtitles. Results are cached until the file's size or mtime changes. |
 | Auto | Optional | Uses ffprobe when the file is reachable, otherwise Sonarr. |
 
-If Keeparr sees the media at a different path than Sonarr does, add a **path mapping** (Sonarr path → Keeparr path). If you mount it at the same path, you don't need one.
+If Keeparr sees the media at a different path than Sonarr does, add a **path mapping** (Sonarr path → Keeparr path). If you mount it at the same path, you don't need one. **+ Add mapping…** walks you through it in two steps: first pick the folder as Sonarr sees it (browsed through Sonarr's API, with your Sonarr root folders as shortcuts), then the same folder inside Keeparr.
 
 ### Rule details
 
@@ -69,6 +69,8 @@ Keeparr can also check files waiting in your download folders, before or alongsi
 2. **Probed with ffprobe** for audio and subtitle languages and resolution.
 3. **Checked against your minimum requirements**: the same rules used for the library.
 4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an audio or subtitle language the library copy has, or has a lower resolution. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Set *Languages to compare* to "Only languages listed in my rules" if you only care about the languages in your rules.
+
+Use **+ Add folder…** or **Browse…** to pick folders in a folder browser instead of typing paths. It shows the folders inside the Keeparr container, has shortcuts for common mount points, and warns you if a folder is read-only (meaning files there can be checked but not deleted).
 
 Files are only **marked**. On the **Downloads** tab you can filter by result or reason, use *Select all marked for removal*, untick anything you want to keep, then click **Delete selected…** and confirm. You can also **Keep** a file to take it off the removal list.
 
@@ -97,4 +99,4 @@ python tests/mock_sonarr.py 8990 &                    # fake Sonarr, API key "te
 KEEPARR_CONFIG=./config python -m app.main            # http://localhost:4949
 ```
 
-API endpoints (JSON): `GET /api/files`, `GET /api/status`, `GET|POST /api/settings`, `POST /api/scan`, `POST /api/apply {"dry_run":true|false,"file_ids":[…]}`, `GET /api/actions`, `POST /api/undo {"action_id":n}`, `POST /api/webhook?token=…`, `GET /api/downloads`, `POST /api/downloads/scan`, `POST /api/downloads/dismiss {"paths":[…],"dismissed":true}`, `POST /api/downloads/delete {"paths":[…],"confirm":"DELETE"}`.
+API endpoints (JSON): `GET /api/files`, `GET /api/status`, `GET|POST /api/settings`, `POST /api/scan`, `POST /api/apply {"dry_run":true|false,"file_ids":[…]}`, `GET /api/actions`, `POST /api/undo {"action_id":n}`, `POST /api/webhook?token=…`, `GET /api/browse?source=local|sonarr&path=…`, `GET /api/downloads`, `POST /api/downloads/scan`, `POST /api/downloads/dismiss {"paths":[…],"dismissed":true}`, `POST /api/downloads/delete {"paths":[…],"confirm":"DELETE"}`.

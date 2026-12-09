@@ -98,6 +98,17 @@ class H(BaseHTTPRequestHandler):
             return self.send([x for x in EXTRAS if x["seriesId"] == sid])
         if p == "tag":
             return self.send(TAGS)
+        if p == "rootfolder":
+            return self.send([{"id": 1, "path": "/tv/"}])
+        if p == "filesystem":
+            import os
+            base = "/tmp/media"                       # pretend Sonarr's "/" is /tmp/media
+            want = q.get("path", "") or "/"
+            real = os.path.join(base, want.lstrip("/"))
+            dirs = [{"type": "folder", "name": n, "path": os.path.join(want, n) + "/"}
+                    for n in sorted(os.listdir(real)) if os.path.isdir(os.path.join(real, n))]
+            parent = (os.path.dirname(want.rstrip("/")).rstrip("/") + "/") if want not in ("", "/") else None
+            return self.send({"parent": parent, "directories": dirs, "files": []})
         if p == "qualityprofile":
             return self.send(PROFILES)
         if p == "_log":

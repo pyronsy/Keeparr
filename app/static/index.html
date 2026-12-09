@@ -58,6 +58,13 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
 .danger:disabled{opacity:.4;cursor:not-allowed}
 .libcmp{font-size:12px;color:var(--muted)}
 .dismissed td{opacity:.55}
+.browser{display:flex;flex-direction:column;gap:10px}
+.browser .bar{display:flex;gap:8px}.browser .bar input{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.browser .list{height:340px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.browser .list div{padding:7px 12px;cursor:pointer;border-bottom:1px solid #2a2e36;display:flex;gap:8px;align-items:center}
+.browser .list div:hover{background:var(--panel2)}
+.browser .list div.sel{background:#1d3a4a}
+.browser .sc button{font-size:12px;padding:3px 8px}
 .empty{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -186,7 +193,7 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
       <label>Source</label>
       <select id="s-mode"><option value="sonarr">Sonarr media info</option><option value="ffprobe">ffprobe</option><option value="auto">Auto</option></select>
       <label>Path mappings</label>
-      <div><div id="maps"></div><button id="addmap" class="small">+ Add mapping</button>
+      <div><div id="maps"></div><button id="addmap" class="small">+ Add mapping…</button>
         <div class="small muted" style="margin-top:6px">Sonarr path → path inside Keeparr, e.g. <code>/tv</code> → <code>/media/tv</code></div></div>
     </div>
   </section>
@@ -210,7 +217,7 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
     <p class="help">Checks files waiting in your download folders and marks the ones that don't meet your minimums, or are worse than the copy already in your library (for example, a new release of a dual-audio anime that drops the dub). Keeparr never deletes on its own. You choose what to delete on the Downloads tab. Mount the folders into the container read-write if you want to delete from them.</p>
     <div class="grid">
       <label>Download folders</label>
-      <div><div id="dlfolders"></div><button id="adddl" class="small">+ Add folder</button>
+      <div><div id="dlfolders"></div><button id="adddl" class="small">+ Add folder…</button>
         <div class="small muted" style="margin-top:6px">Paths inside Keeparr, e.g. <code>/downloads/tv</code></div></div>
       <label>Minimum requirements</label><label class="muted"><input type="checkbox" id="s-dlcrit"> Mark files that fail the “good enough” rules above</label>
       <label>Compare with library</label><label class="muted"><input type="checkbox" id="s-dlreg"> Mark files that are worse than the existing library copy</label>
@@ -245,6 +252,19 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
   <div id="planbody"></div>
   <div class="toolbar" style="margin-top:16px"><span class="spacer"></span>
     <button id="plan-cancel">Cancel</button><button id="plan-go" class="primary">Apply now</button></div>
+</dialog>
+
+<dialog id="browsedlg">
+  <h2 style="margin-top:0" id="br-title">Choose a folder</h2>
+  <div class="browser">
+    <div class="small muted" id="br-help"></div>
+    <div class="bar"><button id="br-up" title="Up one level">↑ Up</button><input id="br-path" spellcheck="false"><button id="br-go">Go</button></div>
+    <div class="chips sc" id="br-sc"></div>
+    <div class="list" id="br-list"></div>
+    <div class="small" id="br-info"></div>
+  </div>
+  <div class="toolbar" style="margin-top:14px"><span class="spacer"></span>
+    <button id="br-cancel">Cancel</button><button id="br-pick" class="primary">Use this folder</button></div>
 </dialog>
 
 <dialog id="deldlg">
@@ -439,16 +459,74 @@ function chipPicker(el, values, options, onChange){
   };
   draw(); return draw;
 }
+// ------------------------------------------------------ folder browser
+let brSource='local', brPath='', brResolve=null, brData=null;
+const BR_HELP = {
+  local: 'Folders inside the Keeparr container. If yours isn\'t here, add it as a volume in docker-compose.yml and restart.',
+  sonarr: 'Folders as Sonarr sees them, read through Sonarr\'s API. Shortcuts are your Sonarr root folders.',
+};
+function browseFolder({source='local', start='', title='Choose a folder', needWrite=false}={}){
+  brSource=source; $('#br-title').textContent=title; $('#br-help').textContent=BR_HELP[source];
+  $('#browsedlg').dataset.needWrite = needWrite ? '1' : '';
+  $('#browsedlg').showModal(); brLoad(start || '');
+  return new Promise(res => brResolve = res);
+}
+async function brLoad(path){
+  $('#br-list').innerHTML = '<div class="muted">Loading…</div>';
+  try {
+    brData = await api(`/api/browse?source=${brSource}&path=${encodeURIComponent(path)}`);
+  } catch(e){
+    $('#br-list').innerHTML = `<div style="color:var(--err);cursor:default">${esc(e.message)}</div>`; return;
+  }
+  brPath = brData.path; $('#br-path').value = brPath; $('#br-up').disabled = !brData.parent && brData.parent !== '';
+  $('#br-sc').innerHTML = brData.shortcuts.length ? '<span class="small muted">Shortcuts:</span>' +
+    brData.shortcuts.map(p=>`<button data-p="${esc(p)}">${esc(p)}</button>`).join('') : '';
+  $('#br-list').innerHTML = brData.error ? `<div style="color:var(--err);cursor:default">${esc(brData.error)}</div>`
+    : brData.dirs.map(d=>`<div data-p="${esc(d.path)}">📁 ${esc(d.name)}</div>`).join('') || '<div class="muted" style="cursor:default">No sub-folders</div>';
+  const nw = $('#browsedlg').dataset.needWrite && brData.writable === false;
+  $('#br-info').innerHTML = !brPath ? '<span class="muted">Pick a folder to continue.</span>'
+    : nw ? '<span style="color:var(--bad)">This folder is read-only for Keeparr. Files can be checked but not deleted. Mount it read-write to allow deleting.</span>'
+    : `<span class="muted">Selected:</span> <code>${esc(brPath)}</code>`;
+  $('#br-pick').disabled = !brPath;
+}
+$('#br-list').onclick = e => { const p=e.target.closest('[data-p]')?.dataset.p; if(p) brLoad(p); };
+$('#br-sc').onclick = e => { const p=e.target.dataset.p; if(p) brLoad(p); };
+$('#br-up').onclick = () => brLoad(brData?.parent ?? '');
+$('#br-go').onclick = () => brLoad($('#br-path').value.trim());
+$('#br-path').onkeydown = e => { if(e.key==='Enter'){ e.preventDefault(); brLoad($('#br-path').value.trim()); } };
+$('#br-cancel').onclick = () => $('#browsedlg').close();
+// Esc / Cancel resolves with null. The close event is async, so skip it if the
+// dialog was already reopened for a follow-up step (e.g. mapping step 2).
+$('#browsedlg').addEventListener('close', () => { if(brResolve && !$('#browsedlg').open){ brResolve(null); brResolve=null; } });
+$('#br-pick').onclick = () => { const r=brResolve; brResolve=null; $('#browsedlg').close(); r && r(brPath); };
+
+function browseBtn(input, opts){
+  const b=document.createElement('button'); b.textContent='Browse…'; b.type='button';
+  b.onclick = async () => { const p = await browseFolder({...opts(), start: input.value.trim()}); if(p){ input.value=p; input.dispatchEvent(new Event('change')); } };
+  return b;
+}
 function mapRow(m={sonarr:'',local:''}){
   const d=document.createElement('div'); d.className='maprow';
   d.innerHTML=`<input placeholder="Sonarr path, e.g. /tv" value="${esc(m.sonarr)}"><span class="muted">→</span><input placeholder="Keeparr path, e.g. /media/tv" value="${esc(m.local)}"><button>×</button>`;
-  d.querySelector('button').onclick=()=>d.remove(); $('#maps').appendChild(d);
+  const [a,b]=d.querySelectorAll('input');
+  a.after(browseBtn(a, ()=>({source:'sonarr', title:'Choose the folder as Sonarr sees it'})));
+  b.after(browseBtn(b, ()=>({source:'local', title:'Choose the same folder inside Keeparr'})));
+  d.querySelector('button:last-child').onclick=()=>d.remove(); $('#maps').appendChild(d);
+  return d;
 }
-$('#addmap').onclick = () => mapRow();
+$('#addmap').onclick = async () => {
+  const sp = await browseFolder({source:'sonarr', title:'Step 1 of 2: choose the folder as Sonarr sees it'}); if(!sp) return;
+  const lp = await browseFolder({source:'local', title:'Step 2 of 2: choose the same folder inside Keeparr'}); if(!lp) return;
+  mapRow({sonarr:sp, local:lp});
+};
 function dlRow(v=''){ const d=document.createElement('div'); d.className='maprow';
   d.innerHTML=`<input placeholder="/downloads/tv" value="${esc(v)}"><button>×</button>`;
-  d.querySelector('button').onclick=()=>d.remove(); $('#dlfolders').appendChild(d); }
-$('#adddl').onclick = () => dlRow();
+  const i=d.querySelector('input'); i.after(browseBtn(i, ()=>({source:'local', title:'Choose a download folder', needWrite:true})));
+  d.querySelector('button:last-child').onclick=()=>d.remove(); $('#dlfolders').appendChild(d); }
+$('#adddl').onclick = async () => {
+  const p = await browseFolder({source:'local', title:'Choose a download folder', needWrite:true});
+  if (p && !$$('#dlfolders input').some(i=>i.value.trim()===p)) dlRow(p);
+};
 let drawExcl=null;
 function showSettings(s){
   SETTINGS=s; const c=s.criteria;

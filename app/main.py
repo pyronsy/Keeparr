@@ -45,6 +45,53 @@ def scheduler():
             log("Scheduler error: %s" % e)
 
 
+SHORTCUTS = ["/downloads", "/data", "/media", "/mnt", "/tv", "/anime", "/volume1"]
+HIDDEN_ROOT = {"proc", "sys", "dev", "run", "boot", "etc", "bin", "sbin", "lib", "lib32", "lib64",
+               "libx32", "usr", "var", "srv", "opt", "root", "tmp", "lost+found"}
+
+
+def browse_local(path):
+    """List sub-folders of a folder inside the Keeparr container."""
+    path = os.path.realpath(path or "/")
+    if not os.path.isdir(path):
+        path = os.path.dirname(path) if os.path.isdir(os.path.dirname(path)) else "/"
+    dirs, error = [], None
+    try:
+        with os.scandir(path) as it:
+            for e in it:
+                try:
+                    if not e.is_dir() or e.name.startswith("."):
+                        continue
+                except OSError:
+                    continue
+                if path == "/" and (e.name in HIDDEN_ROOT or e.name.endswith(".usr-is-merged")):
+                    continue  # system folders: still reachable by typing the path
+                dirs.append({"name": e.name, "path": e.path})
+    except OSError as e:
+        error = e.strerror or str(e)
+    dirs.sort(key=lambda d: d["name"].lower())
+    return {"path": path, "parent": None if path == "/" else os.path.dirname(path), "dirs": dirs,
+            "writable": os.access(path, os.W_OK), "error": error,
+            "shortcuts": [s for s in SHORTCUTS if os.path.isdir(s)]}
+
+
+def browse_sonarr(path):
+    """List folders as Sonarr sees them (for the Sonarr side of path mappings)."""
+    r = engine.client()._req("GET", "filesystem", {"path": path or "", "includeFiles": "false",
+                                                    "allowFoldersWithoutTrailingSlashes": "true"})
+    dirs = [{"name": d.get("name"), "path": d.get("path", "").rstrip("/\\") or d.get("path")}
+            for d in (r or {}).get("directories", []) if not str(d.get("name", "")).startswith(".")]
+    roots = []
+    try:
+        roots = sorted({f["path"].rstrip("/\\") for f in engine.client()._req("GET", "rootfolder") or []})
+    except SonarrError:
+        pass
+    def trim(x):
+        return x if not x or len(x) <= 3 else x.rstrip("/\\")   # keep "/", "C:\\"
+    return {"path": trim(path or ""), "parent": trim((r or {}).get("parent")),
+            "dirs": dirs, "writable": None, "error": None, "shortcuts": roots}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Keeparr/" + VERSION
 
@@ -91,6 +138,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, engine.status)
             if p == "/api/files":
                 return self._send(200, [engine.file_view(f) for f in db.all_files()])
+            if p == "/api/browse":
+                q = parse_qs(u.query)
+                path = q.get("path", [""])[0]
+                if q.get("source", ["local"])[0] == "sonarr":
+                    return self._send(200, browse_sonarr(path))
+                return self._send(200, browse_local(path))
             if p == "/api/downloads":
                 return self._send(200, [engine.download_view(d) for d in db.all_downloads()])
             if p == "/api/actions":
