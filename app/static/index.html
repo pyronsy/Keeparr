@@ -188,6 +188,8 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
       <label>External subtitles</label><label class="muted"><input type="checkbox" id="s-ext"> Count sidecar files (.srt/.ass…) next to the video</label>
       <label>Forced subtitles</label><label class="muted"><input type="checkbox" id="s-forced"> Ignore forced-only tracks when checking subtitles</label>
       <label>Minimum resolution</label><select id="s-minres"><option value="">Any</option></select>
+      <label>Anime tags</label><div><div class="chips" id="ch-animetags"></div>
+        <div class="small muted" style="margin-top:6px">A series counts as anime if its Sonarr <i>Series Type</i> is Anime, <b>or</b> it has one of these Sonarr tags.</div></div>
       <label>Undubbed anime</label><div><div class="chips" id="ch-undub"></div>
         <div class="small muted" style="margin-top:6px">Anime series that were never made with an English (or any other) dub. Audio language rules are skipped for these, so files pass once they reach the minimum resolution. Only series Sonarr marks as <i>Anime</i> are listed. You can also toggle this from the Library tab.</div></div>
       <label>Undubbed: subtitles</label><label class="muted"><input type="checkbox" id="s-undubsubs"> Still apply the subtitle rules to undubbed series</label>
@@ -297,7 +299,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function toast(msg, err){ const t=document.createElement('div'); t.className='toast'+(err?' err':''); t.textContent=msg;
   document.body.appendChild(t); setTimeout(()=>t.remove(), err?7000:3500); }
 
-let META={languages:[],resolutions:[]}, LANG={}, FILES=[], VIEW=[], SETTINGS=null, PROFILES=[], SERIES=[];
+let META={languages:[],resolutions:[]}, LANG={}, FILES=[], VIEW=[], SETTINGS=null, PROFILES=[], SERIES=[], TAGS=[];
 let page=0, sortKey='series', sortDir=1, selected=new Set(), lastJobRunning=false;
 const RANK={'2160p':2160,'1440p':1440,'1080p':1080,'720p':720,'576p':576,'480p':480};
 
@@ -547,9 +549,14 @@ $('#adddl').onclick = async () => {
   if (p && !$$('#dlfolders input').some(i=>i.value.trim()===p)) dlRow(p);
 };
 let drawExcl=null;
+function drawAnimeTags(){
+  const opts = TAGS.map(t=>[t.label.toLowerCase(), t.label]);
+  SETTINGS.anime_tags.forEach(t=>{ if(!opts.some(o=>o[0]===t)) opts.push([t, t]); });
+  chipPicker($('#ch-animetags'), SETTINGS.anime_tags, opts);
+}
 function drawUndub(){
   // Anime series from Sonarr when available, else from scanned files.
-  let anime = SERIES.filter(x=>String(x.seriesType).toLowerCase()==='anime').map(x=>[x.id, x.title]);
+  let anime = SERIES.filter(x=>x.kind==='anime').map(x=>[x.id, x.title]);
   if (!anime.length) { const m=new Map(); FILES.filter(f=>f.anime).forEach(f=>m.set(f.series_id, f.series)); anime=[...m]; }
   chipPicker($('#ch-undub'), SETTINGS.undubbed_series, anime);
 }
@@ -570,7 +577,7 @@ function showSettings(s){
   $('#s-auto').checked=s.auto_apply; $('#s-interval').value=s.scan_interval_hours;
   $('#hookurl').textContent = `${location.origin}/api/webhook?token=${s.webhook_token}`;
   drawExcl = chipPicker($('#ch-excl'), s.excluded_series, SERIES.map(x=>[x.id, x.title]));
-  drawUndub(); $('#s-undubsubs').checked = !!s.undubbed_require_subs;
+  drawUndub(); drawAnimeTags(); $('#s-undubsubs').checked = !!s.undubbed_require_subs;
   fillProfiles();
   $('#dlfolders').innerHTML=''; (s.download_folders||[]).forEach(dlRow);
   $('#s-dlcrit').checked=s.download_check_criteria; $('#s-dlreg').checked=s.download_check_regression;
@@ -584,7 +591,8 @@ function fillProfiles(){
 }
 async function loadSonarrLists(){
   if (!SETTINGS?.sonarr_url) return;
-  try { [PROFILES, SERIES] = await Promise.all([api('/api/sonarr/profiles'), api('/api/sonarr/series')]);
+  try { [PROFILES, SERIES, TAGS] = await Promise.all([api('/api/sonarr/profiles'), api('/api/sonarr/series'), api('/api/sonarr/tags')]);
+        drawAnimeTags();
         fillProfiles(); drawExcl = chipPicker($('#ch-excl'), SETTINGS.excluded_series, SERIES.map(x=>[x.id, x.title])); drawUndub(); }
   catch(e){ /* Sonarr not reachable yet */ }
 }
@@ -606,6 +614,7 @@ $('#btn-save').onclick = async () => {
     series_profile_id: +$('#s-profile').value, auto_apply: $('#s-auto').checked,
     scan_interval_hours: +$('#s-interval').value || 0, excluded_series: SETTINGS.excluded_series,
     undubbed_series: SETTINGS.undubbed_series, undubbed_require_subs: $('#s-undubsubs').checked,
+    anime_tags: SETTINGS.anime_tags,
     download_folders: $$('#dlfolders input').map(i=>i.value.trim()).filter(Boolean),
     download_check_criteria: $('#s-dlcrit').checked, download_check_regression: $('#s-dlreg').checked,
     download_regression: {audio:$('#s-dlra').checked, subtitles:$('#s-dlrs').checked, resolution:$('#s-dlrr').checked},

@@ -21,6 +21,7 @@ DEFAULT_SETTINGS = {
     "scan_interval_hours": 0,       # scheduled full scan (0 = off)
     "webhook_token": "",
     "excluded_series": [],          # series ids to ignore
+    "anime_tags": ["anime"],        # Sonarr tag labels that also mean "anime"
     "undubbed_series": [],          # anime series ids never made with a dub: audio rules skipped
     "undubbed_require_subs": False, # keep subtitle rules for undubbed series
     # ---- download-folder check (never deletes on its own)
@@ -125,6 +126,13 @@ class DB:
                  f["scan_error"], time.time(), int(f["passed"]), json.dumps(f["reasons"]), ku,
                  f.get("series_type")))
             self.conn.commit()
+
+    def update_series_info(self, series_id, title, series_type):
+        with self.lock:
+            cur = self.conn.execute("UPDATE files SET series_title=?, series_type=? WHERE series_id=?",
+                                    (title, series_type, series_id))
+            self.conn.commit()
+            return cur.rowcount
 
     def update_eval(self, file_id, passed, reasons):
         with self.lock:

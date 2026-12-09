@@ -10,7 +10,7 @@ import re
 import time
 
 from . import scanner
-from .rules import effective_criteria, evaluate, is_undubbed, lang_name, norm_lang, res_tier, tier_rank
+from .rules import effective_criteria, evaluate, is_undubbed, lang_name, norm_lang, res_tier, series_kind, tier_rank
 from .sonarr import SonarrError
 
 VIDEO_EXTS = {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".webm"}
@@ -156,6 +156,7 @@ def scan(db, sonarr, settings, status):
     status.update(total=len(videos), done=0)
     seen = set()
     lib_cache = {}
+    labels = sonarr.tag_labels()
     counts = {"files": 0, "remove": 0, "skipped_in_progress": skipped}
     for root, path in videos:
         status["message"] = "Checking " + os.path.basename(path)
@@ -198,11 +199,12 @@ def scan(db, sonarr, settings, status):
                 lab += "-E%02d" % eps[-1].get("episodeNumber", 0)
             rec["episode_label"] = lab
             ol = s.get("originalLanguage")
+            kind = series_kind(s, labels, settings)
             if settings.get("download_check_criteria", True):
-                ok, why = evaluate(meta, effective_criteria(settings, s.get("id"), s.get("seriesType")),
+                ok, why = evaluate(meta, effective_criteria(settings, s.get("id"), kind),
                                    ol.get("name") if isinstance(ol, dict) else ol)
                 below += ["Below minimum: " + r for r in why]
-            undubbed = is_undubbed(settings, s.get("id"), s.get("seriesType"))
+            undubbed = is_undubbed(settings, s.get("id"), kind)
         elif settings.get("download_check_criteria", True):
             ok, why = evaluate(meta, crit)
             below += ["Below minimum: " + r for r in why]

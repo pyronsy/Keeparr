@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from . import downloads, scanner
 from .db import DB
 from .engine import Engine
-from .rules import RES_TIERS, all_languages
+from .rules import RES_TIERS, all_languages, series_kind
 from .sonarr import SonarrError
 
 VERSION = "0.1.0"
@@ -151,10 +151,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, db.actions())
             if p == "/api/plan":
                 return self._send(200, engine.apply(dry_run=True))
+            if p == "/api/sonarr/tags":
+                return self._send(200, engine.client().tags())
             if p == "/api/sonarr/profiles":
                 return self._send(200, engine.client().quality_profiles())
             if p == "/api/sonarr/series":
-                return self._send(200, [{"id": s["id"], "title": s["title"], "seriesType": s.get("seriesType")}
+                c = engine.client()
+                labels, st = c.tag_labels(), db.get_settings()
+                return self._send(200, [{"id": s["id"], "title": s["title"], "seriesType": s.get("seriesType"),
+                                         "kind": series_kind(s, labels, st)}
                                         for s in sorted(engine.client().series(), key=lambda s: s.get("sortTitle", ""))])
             return self._err(404, "Not found")
         except SonarrError as e:
@@ -172,7 +177,12 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/settings":
                 old = db.get_settings()
                 s = db.save_settings(body)
-                eval_keys = ["criteria", "undubbed_series", "undubbed_require_subs"]
+                if s.get("sonarr_url") and (s["anime_tags"] != old.get("anime_tags") or not old.get("sonarr_url")):
+                    try:
+                        engine.sync_series()
+                    except SonarrError as e:
+                        log("Series sync failed: %s" % e)
+                eval_keys = ["criteria", "undubbed_series", "undubbed_require_subs", "anime_tags"]
                 changed = engine.reevaluate() if any(s[k] != old.get(k) for k in eval_keys) else 0
                 dl_keys = [k for k in s if k.startswith("download_")] + eval_keys
                 if downloads.roots(s) and any(s[k] != old.get(k) for k in dl_keys):
@@ -188,9 +198,9 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/undubbed":
                 # Toggle one series from the Library tab; only anime series qualify.
                 sid, on = int(body["series_id"]), bool(body.get("undubbed", True))
-                rows = db.files_for_series(sid)
-                if rows and str(rows[0].get("series_type") or "").lower() != "anime":
-                    return self._err(400, "Only series Sonarr marks as anime can be flagged Undubbed")
+                kinds = engine.sync_series()          # check Sonarr live, not stale scan data
+                if on and kinds.get(sid) != "anime":
+                    return self._err(400, "Only series Sonarr marks as anime (Series Type or an anime tag) can be flagged Undubbed")
                 ids = [i for i in db.get_settings()["undubbed_series"] if i != sid] + ([sid] if on else [])
                 old = db.get_settings()
                 s = db.save_settings({"undubbed_series": ids})
@@ -256,8 +266,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, {"ok": True})
 
 
+def startup_sync():
+    """Fill in anime/series info for files scanned by older versions."""
+    if not db.get_settings().get("sonarr_url"):
+        return
+    try:
+        engine.sync_series()
+        log("Synced series info from Sonarr")
+    except Exception as e:
+        log("Startup series sync skipped: %s" % e)
+
+
 def main():
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=startup_sync, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     log("Keeparr %s listening on :%d (config: %s)" % (VERSION, PORT, CONFIG_DIR))
     srv.serve_forever()

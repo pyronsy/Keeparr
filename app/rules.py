@@ -142,6 +142,18 @@ DEFAULT_CRITERIA = {
 }
 
 
+def series_kind(series, tag_labels, settings):
+    """'anime' if Sonarr's Series Type is Anime, or the series carries one of the
+    tags the user treats as anime (default: a tag named 'anime')."""
+    if str(series.get("seriesType") or "").lower() == "anime":
+        return "anime"
+    wanted = {str(t).strip().lower() for t in (settings.get("anime_tags") or []) if str(t).strip()}
+    labels = {str(tag_labels.get(t, "")).lower() for t in (series.get("tags") or [])}
+    if wanted & labels:
+        return "anime"
+    return str(series.get("seriesType") or "standard").lower()
+
+
 def is_undubbed(settings, series_id, series_type):
     """Undubbed applies only to series Sonarr has typed as anime."""
     return (str(series_type or "").lower() == "anime"

@@ -4,7 +4,7 @@ import time
 import traceback
 
 from . import downloads, scanner
-from .rules import effective_criteria, evaluate, is_undubbed, res_tier
+from .rules import effective_criteria, evaluate, is_undubbed, res_tier, series_kind
 from .sonarr import Sonarr, SonarrError
 
 
@@ -65,6 +65,10 @@ class Engine:
         settings = self.db.get_settings()
         sonarr = self.client(settings)
         all_series = sonarr.series()
+        labels = sonarr.tag_labels()
+        for s in all_series:
+            s["_kind"] = series_kind(s, labels, settings)
+        self._store_series_info(all_series)
         if series_ids is None:
             self.db.prune_missing_series({s["id"] for s in all_series})
         targets = [s for s in all_series
@@ -125,7 +129,7 @@ class Engine:
                 by_file.setdefault(e["episodeFileId"], []).append(e)
         ol = series.get("originalLanguage")
         original_language = ol.get("name") if isinstance(ol, dict) else ol
-        stype = series.get("seriesType")
+        stype = series.get("_kind") or series_kind(series, sonarr.tag_labels(), settings)
         crit = effective_criteria(settings, sid, stype)
         for f in files:
             cached = self.db.get_file(f["id"])
@@ -146,6 +150,23 @@ class Engine:
             })
         self.db.prune_series(sid, {f["id"] for f in files})
         return len(files)
+
+    def _store_series_info(self, all_series):
+        for s in all_series:
+            self.db.update_series_info(s["id"], s.get("title"), s.get("_kind"))
+
+    def sync_series(self):
+        """Refresh series type (anime or not) and titles for already-scanned files
+        straight from Sonarr, without rescanning media. Returns {series_id: kind}."""
+        settings = self.db.get_settings()
+        sonarr = self.client(settings)
+        all_series = sonarr.series()
+        labels = sonarr.tag_labels()
+        for s in all_series:
+            s["_kind"] = series_kind(s, labels, settings)
+        self._store_series_info(all_series)
+        self.reevaluate()
+        return {s["id"]: s["_kind"] for s in all_series}
 
     def reevaluate(self):
         settings = self.db.get_settings()

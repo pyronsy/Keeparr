@@ -71,6 +71,12 @@ class Sonarr:
     def tags(self):
         return self._req("GET", "tag")
 
+    def tag_labels(self):
+        try:
+            return {t["id"]: t["label"] for t in self.tags() or []}
+        except SonarrError:
+            return {}
+
     # ---- writes
     def set_monitored(self, episode_ids, monitored):
         if not episode_ids:
