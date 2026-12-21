@@ -28,7 +28,7 @@ FILES = [
     ef(101, 1, 1, "Season 01/Test Show - S01E01.mkv", "1920x1080", "eng", "eng", 1080),
     ef(102, 1, 1, "Season 01/Test Show - S01E02.mkv", "1280x720", "eng", "", 720),
     ef(103, 1, 1, "Season 01/Test Show - S01E03.mkv", "1920x800", "jpn", "eng", 1080),
-    ef(201, 2, 1, "Season 01/Anime Show - S01E01.mkv", "1920x1080", "eng/jpn", "eng", 1080),
+    ef(201, 2, 1, "Season 01/Anime Show - S01E01.mkv", "1920x1080", "eng/jpn/ger", "eng/spa/fre", 1080),
     ef(301, 3, 1, "Season 01/Tagged Anime - S01E01.mkv", "1920x1080", "jpn", "eng", 1080),
     ef(202, 2, 1, "Season 01/Anime Show - S01E02-E03.mkv", "1920x1080", "Japanese", "", 1080),
 ]

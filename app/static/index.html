@@ -235,7 +235,8 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
         <label class="muted"><input type="checkbox" id="s-dlra"> drops an audio language</label>
         <label class="muted"><input type="checkbox" id="s-dlrs"> drops a subtitle language</label>
         <label class="muted"><input type="checkbox" id="s-dlrr"> lower resolution</label></div>
-      <label>Languages to compare</label><select id="s-dlscope"><option value="all">Every language in the library copy</option><option value="criteria">Only languages listed in my rules</option></select>
+      <label>Languages to compare</label><select id="s-dlscope"><option value="key">English and the series' native language</option><option value="criteria">Only languages listed in my rules</option></select>
+      <span></span><div class="small muted" style="margin-top:-4px">A download is only marked for dropping a language in this set. Dropping any other audio or subtitle language (e.g. a German subtitle track) is ignored. The native language is the series' original language in Sonarr.</div>
       <label>Ignore recent files</label><div><input id="s-dlage" type="number" min="0" style="width:90px"> <span class="muted">minutes (skip files still being written)</span></div>
       <label>Clean up</label><label class="muted"><input type="checkbox" id="s-dlempty"> Remove a release folder's leftovers (.nfo, samples…) once its last video is deleted</label>
       <label>Scheduled scans</label><label class="muted"><input type="checkbox" id="s-dlsched"> Also check download folders (marks only)</label>
@@ -582,7 +583,7 @@ function showSettings(s){
   $('#dlfolders').innerHTML=''; (s.download_folders||[]).forEach(dlRow);
   $('#s-dlcrit').checked=s.download_check_criteria; $('#s-dlreg').checked=s.download_check_regression;
   const rg=s.download_regression||{}; $('#s-dlra').checked=rg.audio!==false; $('#s-dlrs').checked=rg.subtitles!==false; $('#s-dlrr').checked=rg.resolution!==false;
-  $('#s-dlscope').value=s.download_regression_scope||'all'; $('#s-dlage').value=s.download_min_age_minutes;
+  $('#s-dlscope').value=s.download_regression_scope||'key'; $('#s-dlage').value=s.download_min_age_minutes;
   $('#s-dlempty').checked=s.download_remove_empty_folders; $('#s-dlsched').checked=s.download_scheduled;
 }
 function fillProfiles(){

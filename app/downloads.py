@@ -109,14 +109,30 @@ def _rank(meta):
     return label, rank
 
 
-def compare(dl_meta, lib_meta, settings):
+def compare_languages(settings, native=None):
+    """Which languages a dropped track has to be in to count against a download.
+    'key' (default): English plus the series' native/original language.
+    'criteria': only the languages listed in the user's rules.
+    Returns (audio_set, subtitle_set)."""
+    crit = settings["criteria"]
+    if settings.get("download_regression_scope") == "criteria":
+        return ({norm_lang(x) for x in crit.get("audio_languages", [])},
+                {norm_lang(x) for x in crit.get("subtitle_languages", [])})
+    key = {"eng"}
+    n = norm_lang(native) if native else "und"
+    if n not in ("und", "zxx", ""):
+        key.add(n)
+    return key, key
+
+
+def compare(dl_meta, lib_meta, settings, native=None):
     """How a download differs from the library copy of the same episode."""
     crit = settings["criteria"]
     da, ds = _lang_sets(dl_meta, crit)
     la, ls = _lang_sets(lib_meta, crit)
-    if settings.get("download_regression_scope", "all") == "criteria":
-        la &= {norm_lang(x) for x in crit.get("audio_languages", [])}
-        ls &= {norm_lang(x) for x in crit.get("subtitle_languages", [])}
+    keep_a, keep_s = compare_languages(settings, native)
+    la &= keep_a          # drops of any other language are ignored
+    ls &= keep_s
     dl_label, dl_rank = _rank(dl_meta)
     lib_label, lib_rank = _rank(lib_meta)
     return {"drops_audio": sorted(la - da), "drops_subs": sorted(ls - ds),
@@ -226,7 +242,8 @@ def scan(db, sonarr, settings, status):
                     lib_cache[fid] = lib
                 if lib.get("meta"):
                     library.append({"file_id": fid, **summarize(lib["meta"])})
-                    comparisons.append(compare(meta, lib["meta"], settings))
+                    comparisons.append(compare(meta, lib["meta"], settings,
+                                               ol.get("name") if isinstance(ol, dict) else ol))
                 else:
                     missing_eps.append({"episodeFileId": fid})   # library copy unreadable: treat as missing
         reasons, notes = [], []

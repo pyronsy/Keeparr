@@ -69,7 +69,7 @@ Keeparr can also check files waiting in your download folders, before or alongsi
 1. **Matched** to its series and episodes with Sonarr's own parser (`/api/v3/parse`), so anime absolute numbering and odd release names work like they do in Sonarr.
 2. **Probed with ffprobe** for audio and subtitle languages and resolution.
 3. **Checked against your minimum requirements**: the same rules used for the library.
-4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an audio or subtitle language the library copy has, or has a lower resolution. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Set *Languages to compare* to "Only languages listed in my rules" if you only care about the languages in your rules.
+4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an English or native-language audio or subtitle track that the library copy has, or if it has a lower resolution. The native language is the series' original language in Sonarr. Dropping any other language is ignored: a release without the library copy's German audio or Spanish subtitles isn't marked. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Set *Languages to compare* to "Only languages listed in my rules" to narrow this further.
 
 Use **+ Add folder…** or **Browse…** to pick folders in a folder browser instead of typing paths. It shows the folders inside the Keeparr container, has shortcuts for common mount points, and warns you if a folder is read-only (meaning files there can be checked but not deleted).
 
@@ -79,7 +79,7 @@ How a download is judged:
 |---|---|
 | Any covered episode has no file in the library yet | **New episode**: never marked. Any shortfalls against your minimums are shown as notes. |
 | Can't be matched to a Sonarr series/episode | **Not matched**: never marked. Shortfalls are shown as notes. |
-| Worse than the library copy (drops an audio/subtitle language, or lower resolution) | **Marked for removal** |
+| Worse than the library copy (drops an English or native-language audio/subtitle track, or lower resolution) | **Marked for removal** |
 | Same (or more) languages as the library copy at a **higher resolution** | **OK** (resolution upgrade), even if it still misses your minimums |
 | Otherwise fails your minimums | **Marked for removal** |
 | Otherwise | **OK** |

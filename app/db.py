@@ -29,7 +29,7 @@ DEFAULT_SETTINGS = {
     "download_check_criteria": True,    # must meet the minimum requirements above
     "download_check_regression": True,  # must not be worse than the library copy
     "download_regression": {"audio": True, "subtitles": True, "resolution": True},
-    "download_regression_scope": "all",  # all languages | criteria (only languages in the rules)
+    "download_regression_scope": "key",  # key = English + native language | criteria = languages in the rules
     "download_min_age_minutes": 5,  # ignore files modified more recently than this
     "download_remove_empty_folders": True,
     "download_scheduled": True,     # include in scheduled scans
@@ -82,6 +82,8 @@ class DB:
         for r in rows:
             s[r["k"]] = json.loads(r["v"])
         s["criteria"] = {**DEFAULT_CRITERIA, **(s.get("criteria") or {})}
+        if s.get("download_regression_scope") not in ("key", "criteria"):
+            s["download_regression_scope"] = "key"   # older "all" setting
         return s
 
     def save_settings(self, updates):
