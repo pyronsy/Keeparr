@@ -57,6 +57,15 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
 .danger{background:var(--err);border-color:var(--err);color:#fff;font-weight:600}
 .danger:disabled{opacity:.4;cursor:not-allowed}
 .libcmp{font-size:12px;color:var(--muted)}
+/* download vs library comparison lines */
+.cmp{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:24px}
+.cmp + .cmp{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line)}
+.src{display:inline-block;width:62px;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.chip .fl{font-size:9px;text-transform:uppercase;letter-spacing:.3px;opacity:.75;margin-left:4px}
+.chip.drop{background:#4a1e1e;color:#ffb3ad;text-decoration:line-through;text-decoration-thickness:1px}
+.chip.gone{background:transparent;border:1px dashed var(--line);color:var(--muted)}
+.chip.res{font-family:inherit}
+.chip.res.worse{background:#4a1e1e;color:#ffb3ad}.chip.res.better{background:#1f4d33;color:#a8f0c0}
 .dismissed td{opacity:.55}
 .browser{display:flex;flex-direction:column;gap:10px}
 .browser .bar{display:flex;gap:8px}.browser .bar input{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:13px}
@@ -157,7 +166,7 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
   </div>
   <table>
     <thead><tr><th style="width:28px"><input type="checkbox" id="d-selall"></th><th>File</th><th>Matches</th>
-      <th>Resolution</th><th>Audio</th><th>Subtitles</th><th>Library copy</th><th>Result</th></tr></thead>
+      <th style="width:70px"></th><th>Resolution</th><th>Audio</th><th>Subtitles</th><th>Result</th></tr></thead>
     <tbody id="d-rows"></tbody>
   </table>
   <p class="small muted">Nothing here is ever deleted automatically. Files are only removed when you select them and confirm.</p>
@@ -649,16 +658,43 @@ function renderDownloads(){
   DVIEW = DLS.filter(d => (!q || d.rel.toLowerCase().includes(q) || (d.series||'').toLowerCase().includes(q)) &&
     (!v || dverdict(d)===v) && (!re || [...d.reasons, ...d.notes].some(r=>r.startsWith(re))));
   const want = SETTINGS ? SETTINGS.criteria : {audio_languages:[],subtitle_languages:[]};
-  const chips = (arr, wantList) => arr.length ? arr.map(x=>{const l=x.replace(/[*+]/g,''); return `<span class="chip ${wantList.includes(l)&&!x.includes('*')?'hit':''}" title="${esc(LANG[l]||l)}">${esc(x)}</span>`}).join('') : '<span class="muted">–</span>';
+  // One chip style for audio and subtitles, download and library alike.
+  // x is a language code, optionally suffixed * (forced) and/or + (external file).
+  const chip = (x, wantList, cls='') => {
+    const l = x.replace(/[*+]/g,''), forced = x.includes('*'), ext = x.includes('+');
+    const hit = !cls && wantList.includes(l) && !forced ? 'hit' : '';
+    const tip = (LANG[l]||l) + (forced?' (forced)':'') + (ext?' (external file)':'') +
+      (cls==='drop' ? ' · in the library copy, missing from the download' : cls==='gone' ? ' · missing from the download (ignored: not English or the native language)' : '');
+    return `<span class="chip ${hit} ${cls}" title="${esc(tip)}">${esc(l)}${forced?'<span class="fl">forced</span>':''}${ext?'<span class="fl">ext</span>':''}</span>`;
+  };
+  const chipList = (arr, wantList, clsFor=()=> '') => arr.length ? arr.map(x=>chip(x, wantList, clsFor(x))).join('') : '<span class="muted">–</span>';
+  const base = x => x.replace(/[*+]/g,'');
+  // Library line: languages the download lacks are struck through if they count, dashed if ignored.
+  const libChips = (libArr, dlArr, counted, wantList) => {
+    const have = new Set(dlArr.map(base));
+    return chipList(libArr, wantList, x => have.has(base(x)) ? '' : (counted.includes(base(x)) ? 'drop' : 'gone'));
+  };
+  const resChip = (label, dims, cls='') => `<span class="chip res ${cls}" title="${esc((dims||'') + (cls==='worse'?' · lower than the library copy':cls==='better'?' · higher than the library copy':''))}">${esc(label||'?')}</span>`;
+  const cmpCells = d => {
+    const resCls = d.library.some(l=>l.lower_res) ? 'worse' : (d.library.length && d.library.every(l=>l.higher_res)) ? 'better' : '';
+    const lines = [{src:'Download', res: resChip(d.resolution, d.dims, resCls), audio: chipList(d.audio, want.audio_languages), subs: chipList(d.subs, want.subtitle_languages)}];
+    if (d.library.length) d.library.forEach((l,i) => lines.push({
+      src: 'Library' + (d.library.length>1 && l.label ? `<div style="text-transform:none;letter-spacing:0">${esc(l.label)}</div>` : ''),
+      res: resChip(l.resolution),
+      audio: libChips(l.audio, d.audio, l.drops_audio||[], want.audio_languages),
+      subs: libChips(l.subs, d.subs, l.drops_subs||[], want.subtitle_languages)}));
+    else if (d.matched) lines.push({src:'Library', res:'<span class="muted small">Not in library yet</span>', audio:'', subs:''});
+    const col = k => lines.map(x=>`<div class="cmp">${x[k]}</div>`).join('');
+    const srcCol = lines.map(x=>`<div class="cmp"><span class="src">${x.src}</span></div>`).join('');
+    return `<td>${srcCol}</td>
+      <td>${col('res')}</td><td>${col('audio')}</td><td>${col('subs')}</td>`;
+  };
   $('#d-rows').innerHTML = DVIEW.map(d => `
     <tr class="${d.dismissed?'dismissed':''}">
       <td><input type="checkbox" data-p="${esc(d.path)}" ${dsel.has(d.path)?'checked':''}></td>
       <td>${esc(d.rel.split('/').pop())}<div class="small muted" title="${esc(d.path)}">${d.rel.includes('/')?esc(d.rel.slice(0,d.rel.lastIndexOf('/')))+' · ':''}${fmtSize(d.size)}</div></td>
       <td>${d.matched ? `${esc(d.series)}<div class="small muted">${esc(d.episode)}</div>` : '<span class="muted">Not matched</span>'}</td>
-      <td>${esc(d.resolution)}<div class="small muted">${esc(d.dims)}</div></td>
-      <td>${chips(d.audio, want.audio_languages)}</td>
-      <td>${chips(d.subs, want.subtitle_languages)}</td>
-      <td class="libcmp">${d.library.length ? d.library.map(l=>`${esc(l.resolution)} · audio ${esc(l.audio.join('/')||'–')} · subs ${esc(l.subs.join('/')||'–')}`).join('<br>') : (d.matched?'Not in library yet':'')}</td>
+      ${cmpCells(d)}
       <td>${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Not matched · not marked</span>' : d.verdict==='new' ? '<span class="pass">New episode</span>' : '<span class="pass">OK</span>'}
           ${d.reasons.map(r=>`<div class="reason">${esc(r)}</div>`).join('')}
           ${d.notes.map(r=>`<div class="reason" style="opacity:.75">${r.startsWith('Below')?'Note: ':''}${esc(r)}</div>`).join('')}

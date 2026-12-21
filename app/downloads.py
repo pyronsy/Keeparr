@@ -241,9 +241,13 @@ def scan(db, sonarr, settings, status):
                             lib = {}
                     lib_cache[fid] = lib
                 if lib.get("meta"):
-                    library.append({"file_id": fid, **summarize(lib["meta"])})
-                    comparisons.append(compare(meta, lib["meta"], settings,
-                                               ol.get("name") if isinstance(ol, dict) else ol))
+                    c = compare(meta, lib["meta"], settings, ol.get("name") if isinstance(ol, dict) else ol)
+                    comparisons.append(c)
+                    # drops_* = dropped languages that count (English / native); shown highlighted
+                    library.append({"file_id": fid, **summarize(lib["meta"]), "label": lib.get("label") or "",
+                                    "drops_audio": c["drops_audio"], "drops_subs": c["drops_subs"],
+                                    "lower_res": bool(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] < c["lib_rank"]),
+                                    "higher_res": bool(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"])})
                 else:
                     missing_eps.append({"episodeFileId": fid})   # library copy unreadable: treat as missing
         reasons, notes = [], []
