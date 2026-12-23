@@ -136,18 +136,19 @@ def _rank(meta):
 
 def compare_languages(settings, native=None):
     """Which languages a dropped track has to be in to count against a download.
-    'key' (default): English plus the series' native/original language.
+    'key' (default): audio = English plus the series' native/original language;
+                     subtitles = English only.
     'criteria': only the languages listed in the user's rules.
     Returns (audio_set, subtitle_set)."""
     crit = settings["criteria"]
     if settings.get("download_regression_scope") == "criteria":
         return ({norm_lang(x) for x in crit.get("audio_languages", [])},
                 {norm_lang(x) for x in crit.get("subtitle_languages", [])})
-    key = {"eng"}
+    audio = {"eng"}
     n = norm_lang(native) if native else "und"
     if n not in ("und", "zxx", ""):
-        key.add(n)
-    return key, key
+        audio.add(n)
+    return audio, {"eng"}
 
 
 def compare(dl_meta, lib_meta, settings, native=None):

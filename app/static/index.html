@@ -57,30 +57,32 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
 .danger{background:var(--err);border-color:var(--err);color:#fff;font-weight:600}
 .danger:disabled{opacity:.4;cursor:not-allowed}
 .libcmp{font-size:12px;color:var(--muted)}
-/* download vs library comparison lines */
+/* ---- Downloads: one <tbody> per file, one <tr> per line (Download, then each Library copy),
+   so a line that wraps pushes the whole next line down together. */
+#d-table{border-collapse:separate;border-spacing:0}
+#d-table > tbody.dfile > tr > td{border-bottom:none;padding:6px 10px}
+#d-table > tbody.dfile > tr:first-child > td{padding-top:12px}
+#d-table > tbody.dfile > tr:last-child > td{padding-bottom:12px}
+#d-table > tbody.dfile + tbody.dfile > tr:first-child > td{border-top:2px solid #5a6272}
+#d-table > tbody.dfile:nth-of-type(even){background:#202329}
+#d-table > tbody.dfile:hover{background:#2a2e36}
+#d-table > tbody.dfile > tr:first-child > td.c-sel{border-left:4px solid var(--line)}
+#d-table > tbody.v-remove > tr:first-child > td.c-sel{border-left-color:var(--bad)}
+#d-table > tbody.v-keep > tr:first-child > td.c-sel,#d-table > tbody.v-new > tr:first-child > td.c-sel{border-left-color:var(--ok)}
+#d-table > tbody.v-error > tr:first-child > td.c-sel{border-left-color:var(--err)}
+td.cmpc{vertical-align:middle}
 .cmp{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:24px}
-.cmp + .cmp{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line)}
+/* library line: shaded band across the label, resolution, audio and subtitle cells */
+tr.librow > td.cmpc{background:#2f3647;background-clip:padding-box;border-top:4px solid transparent!important;padding-top:4px;padding-bottom:4px}
+#d-table > tbody.dfile > tr.librow:last-child > td.cmpc{border-bottom:8px solid transparent;padding-bottom:4px}
+tr.librow > td.c-src{border-radius:6px 0 0 6px}
+tr.librow > td.c-subs{border-radius:0 6px 6px 0}
 .src{display:inline-block;min-width:64px;text-align:center;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;padding:2px 6px;border-radius:4px}
 .src.dl{background:#173847;color:var(--accent);border:1px solid #23566b}
-.src.lib{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.src.lib{background:transparent;color:#c3cad8;border:1px solid #56607a}
 .src .ep{display:block;font-weight:400;text-transform:none;letter-spacing:0;font-size:10px}
-/* library line: its own shaded band, stretched to the cell edges so it reads as one strip */
-.cmp.libline{background:#2f3647;margin:6px -10px 0;padding:4px 10px;border-top:none!important;min-height:28px}
-#d-rows > tr > td:nth-child(4) .cmp.libline{border-radius:6px 0 0 6px;margin-left:-4px;padding-left:4px}
-#d-rows > tr > td:nth-child(7) .cmp.libline{border-radius:0 6px 6px 0}
-.cmp.libline .src.lib{color:#c3cad8;border-color:#56607a}
-.cmp.libline .chip:not(.hit):not(.drop):not(.gone):not(.res){background:#3c4459}
-.cmp.libline .chip.res{background:#3c4459}
-.cmp.libline .chip.gone{border-color:#7a849b;color:#aab2c3}
-/* one visual block per downloaded file */
-#d-rows > tr > td{border-bottom:2px solid #5a6272;padding-top:10px;padding-bottom:10px}
-#d-rows > tr:last-child > td{border-bottom-color:transparent}
-#d-rows > tr:nth-child(even) > td{background:#202329}
-#d-rows > tr:hover > td{background:#2a2e36}
-#d-rows > tr > td:first-child{border-left:4px solid var(--line)}
-#d-rows > tr.v-remove > td:first-child{border-left-color:var(--bad)}
-#d-rows > tr.v-keep > td:first-child,#d-rows > tr.v-new > td:first-child{border-left-color:var(--ok)}
-#d-rows > tr.v-error > td:first-child{border-left-color:var(--err)}
+tr.librow .chip:not(.hit):not(.drop):not(.gone){background:#3c4459}
+tr.librow .chip.gone{background:transparent;border-color:#7a849b;color:#aab2c3}
 .chip .fl{font-size:9px;text-transform:uppercase;letter-spacing:.3px;opacity:.75;margin-left:4px}
 .chip.drop{background:#4a1e1e;color:#ffb3ad;text-decoration:line-through;text-decoration-thickness:1px}
 .chip.gone{background:transparent;border:1px dashed var(--line);color:var(--muted)}
@@ -184,10 +186,10 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
     <button id="d-keepsel" disabled>Keep selected</button>
     <button id="d-delsel" class="danger" disabled>Delete selected…</button>
   </div>
-  <table>
+  <table id="d-table">
     <thead><tr><th style="width:28px"><input type="checkbox" id="d-selall"></th><th>File</th><th>Matches</th>
       <th style="width:70px"></th><th>Resolution</th><th>Audio</th><th>Subtitles</th><th>Result</th></tr></thead>
-    <tbody id="d-rows"></tbody>
+
   </table>
   <p class="small muted">Nothing here is ever deleted automatically. Files are only removed when you select them and confirm.</p>
 </div>
@@ -264,8 +266,8 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
         <label class="muted"><input type="checkbox" id="s-dlra"> drops an audio language</label>
         <label class="muted"><input type="checkbox" id="s-dlrs"> drops a subtitle language</label>
         <label class="muted"><input type="checkbox" id="s-dlrr"> lower resolution</label></div>
-      <label>Languages to compare</label><select id="s-dlscope"><option value="key">English and the series' native language</option><option value="criteria">Only languages listed in my rules</option></select>
-      <span></span><div class="small muted" style="margin-top:-4px">A download is only marked for dropping a language in this set. Dropping any other audio or subtitle language (e.g. a German subtitle track) is ignored. The native language is the series' original language in Sonarr.</div>
+      <label>Languages to compare</label><select id="s-dlscope"><option value="key">English + native language (audio), English only (subtitles)</option><option value="criteria">Only languages listed in my rules</option></select>
+      <span></span><div class="small muted" style="margin-top:-4px">A download is only marked for dropping a language in this set. Audio counts English and the series' native language (its original language in Sonarr). Subtitles count English only. Every other audio or subtitle language is ignored when comparing with the library copy.</div>
       <label>Ignore recent files</label><div><input id="s-dlage" type="number" min="0" style="width:90px"> <span class="muted">minutes (skip files still being written)</span></div>
       <label>Clean up</label><label class="muted"><input type="checkbox" id="s-dlempty"> Remove a release folder's leftovers (.nfo, samples…) once its last video is deleted</label>
       <label>Scheduled scans</label><label class="muted"><input type="checkbox" id="s-dlsched"> Also check download folders (marks only)</label>
@@ -680,53 +682,62 @@ function renderDownloads(){
   const want = SETTINGS ? SETTINGS.criteria : {audio_languages:[],subtitle_languages:[]};
   // One chip style for audio and subtitles, download and library alike.
   // x is a language code, optionally suffixed * (forced) and/or + (external file).
-  const chip = (x, wantList, cls='') => {
+  const chip = (x, wantList, cls='', kind='audio') => {
     const l = x.replace(/[*+]/g,''), forced = x.includes('*'), ext = x.includes('+');
     const hit = !cls && wantList.includes(l) && !forced ? 'hit' : '';
     const tip = (LANG[l]||l) + (forced?' (forced)':'') + (ext?' (external file)':'') +
-      (cls==='drop' ? ' · in the library copy, missing from the download' : cls==='gone' ? ' · missing from the download (ignored: not English or the native language)' : '');
+      (cls==='drop' ? ' · in the library copy, missing from the download' : cls==='gone' ? ' · missing from the download (ignored: ' + (kind==='subs' ? 'only English subtitles are compared' : 'not English or the native language') + ')' : '');
     return `<span class="chip ${hit} ${cls}" title="${esc(tip)}">${esc(l)}${forced?'<span class="fl">forced</span>':''}${ext?'<span class="fl">ext</span>':''}</span>`;
   };
-  const chipList = (arr, wantList, clsFor=()=> '') => arr.length ? arr.map(x=>chip(x, wantList, clsFor(x))).join('') : '<span class="muted">–</span>';
+  const chipList = (arr, wantList, clsFor=()=> '', kind='audio') => arr.length ? arr.map(x=>chip(x, wantList, clsFor(x), kind)).join('') : '<span class="muted">–</span>';
   const base = x => x.replace(/[*+]/g,'');
   // Library line: languages the download lacks are struck through if they count, dashed if ignored.
-  const libChips = (libArr, dlArr, counted, wantList) => {
+  const libChips = (libArr, dlArr, counted, wantList, kind) => {
     const have = new Set(dlArr.map(base));
-    return chipList(libArr, wantList, x => have.has(base(x)) ? '' : (counted.includes(base(x)) ? 'drop' : 'gone'));
+    return chipList(libArr, wantList, x => have.has(base(x)) ? '' : (counted.includes(base(x)) ? 'drop' : 'gone'), kind);
   };
   const resChip = (label, dims, cls='') => `<span class="chip res ${cls}" title="${esc((dims||'') + (cls==='worse'?' · lower than the library copy':cls==='better'?' · higher than the library copy':''))}">${esc(label||'?')}</span>`;
-  const cmpCells = d => {
+  const lineSet = d => {
     const resCls = d.library.some(l=>l.lower_res) ? 'worse' : (d.library.length && d.library.every(l=>l.higher_res)) ? 'better' : '';
-    const lines = [{src:'Download', cls:'dlline', res: resChip(d.resolution, d.dims, resCls), audio: chipList(d.audio, want.audio_languages), subs: chipList(d.subs, want.subtitle_languages)}];
-    if (d.library.length) d.library.forEach((l,i) => lines.push({
-      src: 'Library' + (d.library.length>1 && l.label ? `<span class="ep">${esc(l.label)}</span>` : ''), cls:'libline',
+    const lines = [{lib:false, src:'Download', res: resChip(d.resolution, d.dims, resCls),
+                    audio: chipList(d.audio, want.audio_languages), subs: chipList(d.subs, want.subtitle_languages, undefined, 'subs')}];
+    if (d.library.length) d.library.forEach(l => lines.push({lib:true,
+      src: 'Library' + (d.library.length>1 && l.label ? `<span class="ep">${esc(l.label)}</span>` : ''),
       res: resChip(l.resolution),
-      audio: libChips(l.audio, d.audio, l.drops_audio||[], want.audio_languages),
-      subs: libChips(l.subs, d.subs, l.drops_subs||[], want.subtitle_languages)}));
-    else if (d.matched) lines.push({src:'Library', cls:'libline', res:'<span class="muted small">Not in library yet</span>', audio:'', subs:''});
-    const col = k => lines.map(x=>`<div class="cmp ${x.cls}">${x[k]}</div>`).join('');
-    const srcCol = lines.map(x=>`<div class="cmp ${x.cls}"><span class="src ${x.cls==='dlline'?'dl':'lib'}">${x.src}</span></div>`).join('');
-    return `<td>${srcCol}</td>
-      <td>${col('res')}</td><td>${col('audio')}</td><td>${col('subs')}</td>`;
+      audio: libChips(l.audio, d.audio, l.drops_audio||[], want.audio_languages, 'audio'),
+      subs: libChips(l.subs, d.subs, l.drops_subs||[], want.subtitle_languages, 'subs')}));
+    else if (d.matched) lines.push({lib:true, src:'Library', span:'<span class="muted small">Not in library yet</span>'});
+    return lines;
   };
-  $('#d-rows').innerHTML = DVIEW.map(d => `
-    <tr class="v-${dverdict(d)} ${d.dismissed?'dismissed':''}">
-      <td><input type="checkbox" data-p="${esc(d.path)}" ${dsel.has(d.path)?'checked':''}></td>
-      <td>${esc(d.rel.split('/').pop())}<div class="small muted" title="${esc(d.path)}">${d.rel.includes('/')?esc(d.rel.slice(0,d.rel.lastIndexOf('/')))+' · ':''}${fmtSize(d.size)}</div></td>
-      <td>${d.matched ? `${esc(d.series)}<div class="small muted">${esc(d.episode)}</div>` : '<span class="muted">Not matched</span>'}</td>
-      ${cmpCells(d)}
-      <td>${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Not matched · not marked</span>' : d.verdict==='new' ? '<span class="pass">New episode</span>' : '<span class="pass">OK</span>'}
+  const resultCell = d => `${d.dismissed ? '<span class="muted">Kept by you</span>' : d.verdict==='remove' ? '<span class="fail">Marked for removal</span>' : d.verdict==='error' ? '<span style="color:var(--err)">Could not read</span>' : d.verdict==='unmatched' ? '<span class="muted">Not matched · not marked</span>' : d.verdict==='new' ? '<span class="pass">New episode</span>' : '<span class="pass">OK</span>'}
           ${d.reasons.map(r=>`<div class="reason">${esc(r)}</div>`).join('')}
           ${d.notes.map(r=>`<div class="reason" style="opacity:.75">${r.startsWith('Below')?'Note: ':''}${esc(r)}</div>`).join('')}
-          ${d.error?`<div class="reason" style="color:var(--err)">${esc(d.error)}</div>`:''}</td>
-    </tr>`).join('') || `<tr><td colspan="8" class="empty">${DLS.length ? 'No files match these filters.' : 'No downloads checked yet. Add a download folder under Settings, then click <b>Check download folders</b>.'}</td></tr>`;
+          ${d.error?`<div class="reason" style="color:var(--err)">${esc(d.error)}</div>`:''}`;
+  const fileBlock = d => {
+    const lines = lineSet(d), n = lines.length;
+    return `<tbody class="dfile v-${dverdict(d)} ${d.dismissed?'dismissed':''}">` + lines.map((x,i) => `
+      <tr class="${x.lib?'librow':'dlrow'}">
+        ${i===0 ? `<td class="c-sel" rowspan="${n}"><input type="checkbox" data-p="${esc(d.path)}" ${dsel.has(d.path)?'checked':''}></td>
+        <td rowspan="${n}">${esc(d.rel.split('/').pop())}<div class="small muted" title="${esc(d.path)}">${d.rel.includes('/')?esc(d.rel.slice(0,d.rel.lastIndexOf('/')))+' · ':''}${fmtSize(d.size)}</div></td>
+        <td rowspan="${n}">${d.matched ? `${esc(d.series)}<div class="small muted">${esc(d.episode)}</div>` : '<span class="muted">Not matched</span>'}</td>` : ''}
+        <td class="cmpc c-src"><span class="src ${x.lib?'lib':'dl'}">${x.src}</span></td>
+        ${x.span !== undefined ? `<td class="cmpc c-subs" colspan="3"><div class="cmp">${x.span}</div></td>` : `
+        <td class="cmpc c-res"><div class="cmp">${x.res}</div></td>
+        <td class="cmpc c-audio"><div class="cmp">${x.audio}</div></td>
+        <td class="cmpc c-subs"><div class="cmp">${x.subs}</div></td>`}
+        ${i===0 ? `<td rowspan="${n}">${resultCell(d)}</td>` : ''}
+      </tr>`).join('') + `</tbody>`;
+  };
+  $$('#d-table > tbody').forEach(t => t.remove());
+  $('#d-table').insertAdjacentHTML('beforeend', DVIEW.map(fileBlock).join('') ||
+    `<tbody class="dfile"><tr><td colspan="8" class="empty">${DLS.length ? 'No files match these filters.' : 'No downloads checked yet. Add a download folder under Settings, then click <b>Check download folders</b>.'}</td></tr></tbody>`);
   $('#d-countline').textContent = `${DVIEW.length} of ${DLS.length} files shown` + (dsel.size?` · ${dsel.size} selected`:'');
   $('#d-delsel').disabled = !dsel.size; $('#d-keepsel').disabled = !dsel.size;
   const allKept = dsel.size && DLS.filter(d=>dsel.has(d.path)).every(d=>d.dismissed);
   $('#d-keepsel').textContent = allKept ? 'Un-keep selected' : 'Keep selected';
   $('#d-selall').checked = DVIEW.length>0 && DVIEW.every(d=>dsel.has(d.path));
 }
-$('#d-rows').addEventListener('change', e => { const p=e.target.dataset.p; if(!p) return; e.target.checked?dsel.add(p):dsel.delete(p); renderDownloads(); });
+$('#d-table').addEventListener('change', e => { const p=e.target.dataset.p; if(!p) return; e.target.checked?dsel.add(p):dsel.delete(p); renderDownloads(); });
 $('#d-selall').onchange = e => { DVIEW.forEach(d => e.target.checked?dsel.add(d.path):dsel.delete(d.path)); renderDownloads(); };
 $('#d-selmarked').onclick = () => { dsel = new Set(DLS.filter(d=>dverdict(d)==='remove').map(d=>d.path)); renderDownloads(); };
 $('#d-scan').onclick = async () => {
