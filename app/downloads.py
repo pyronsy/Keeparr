@@ -101,6 +101,31 @@ def _lang_sets(meta, crit):
     return audio - ignore, subs - ignore
 
 
+def missing_required(meta, crit, native=None):
+    """Required audio / subtitle languages this file doesn't satisfy, as sets.
+    'any' mode: the whole required list counts as missing when none is present."""
+    a, s = _lang_sets(meta, crit)
+    out = {}
+    for kind, have, req, mode in (("audio", a, crit.get("audio_languages"), crit.get("audio_mode", "any")),
+                                  ("subtitles", s, crit.get("subtitle_languages"), crit.get("subtitle_mode", "any"))):
+        req = {norm_lang(x) for x in (req or []) if x}
+        if not req:
+            out[kind] = set()
+        elif mode == "all":
+            out[kind] = req - have
+        else:
+            out[kind] = set() if have & req else req
+    if crit.get("require_original_audio") and native:
+        n = norm_lang(native)
+        if n not in ("und", "zxx", "") and n not in a:
+            out["audio"] = out["audio"] | {n}
+    return out
+
+
+def _fmt_missing(kind, langs):
+    return "%s %s" % (" / ".join(lang_name(x) for x in sorted(langs)), "audio" if kind == "audio" else "subtitles")
+
+
 def _rank(meta):
     label, rank = res_tier(meta.get("width"), meta.get("height"))
     if not label and meta.get("quality_resolution"):
@@ -216,10 +241,20 @@ def scan(db, sonarr, settings, status):
             rec["episode_label"] = lab
             ol = s.get("originalLanguage")
             kind = series_kind(s, labels, settings)
+            crit_s = effective_criteria(settings, s.get("id"), kind)
+            native = ol.get("name") if isinstance(ol, dict) else ol
+            # When compared with a library copy, only English + native languages count
+            # (or the rules' languages, if "Languages to compare" is set that way).
+            ka, ks = compare_languages(settings, native)
+            crit_key = {**crit_s,
+                        "audio_languages": [x for x in crit_s.get("audio_languages", []) if norm_lang(x) in ka],
+                        "subtitle_languages": [x for x in crit_s.get("subtitle_languages", []) if norm_lang(x) in ks]}
+            below_key = []
             if settings.get("download_check_criteria", True):
-                ok, why = evaluate(meta, effective_criteria(settings, s.get("id"), kind),
-                                   ol.get("name") if isinstance(ol, dict) else ol)
+                ok, why = evaluate(meta, crit_s, native)
                 below += ["Below minimum: " + r for r in why]
+                ok, why = evaluate(meta, crit_key, native)
+                below_key = ["Below minimum: " + r for r in why]
             undubbed = is_undubbed(settings, s.get("id"), kind)
         elif settings.get("download_check_criteria", True):
             ok, why = evaluate(meta, crit)
@@ -241,7 +276,9 @@ def scan(db, sonarr, settings, status):
                             lib = {}
                     lib_cache[fid] = lib
                 if lib.get("meta"):
-                    c = compare(meta, lib["meta"], settings, ol.get("name") if isinstance(ol, dict) else ol)
+                    c = compare(meta, lib["meta"], settings, native)
+                    c["dl_missing"] = missing_required(meta, crit_key, native)
+                    c["lib_missing"] = missing_required(lib["meta"], crit_key, native)
                     comparisons.append(c)
                     # drops_* = dropped languages that count (English / native); shown highlighted
                     library.append({"file_id": fid, **summarize(lib["meta"]), "label": lib.get("label") or "",
@@ -258,17 +295,39 @@ def scan(db, sonarr, settings, status):
             # Covers at least one episode the library doesn't have yet: always keep.
             verdict, notes = "new", below
         else:
+            below = below_key   # compared with the library: other languages are not considered
             regs = []
             if settings.get("download_check_regression", True):
                 for c in comparisons:
                     regs += [r for r in regressions(c, settings) if r not in regs]
             if regs:
                 verdict, reasons = "remove", regs + below
-            elif all(is_resolution_upgrade(c) for c in comparisons):
-                # Same languages as the library copy, better resolution: an upgrade.
+            elif all(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"] for c in comparisons):
+                # Higher resolution than the library copy. Keep it as long as every required
+                # audio/subtitle it lacks is lacking from the library copy too.
                 c = comparisons[0]
-                verdict = "keep"
-                notes = ["Resolution upgrade over library copy (%s → %s)" % (c["lib_label"], c["dl_label"])] + below
+                unshared, shared = [], []
+                for kind in ("audio", "subtitles"):
+                    for cc in comparisons:
+                        only_dl = cc["dl_missing"][kind] - cc["lib_missing"][kind]
+                        both = cc["dl_missing"][kind] & cc["lib_missing"][kind]
+                        if only_dl:
+                            r = "Missing required %s that the library copy has" % _fmt_missing(kind, only_dl)
+                            if r not in unshared:
+                                unshared.append(r)
+                        if both:
+                            r = "Both copies are missing %s" % _fmt_missing(kind, both)
+                            if r not in shared:
+                                shared.append(r)
+                res_note = [r for r in below if r.startswith("Below minimum: Resolution")]
+                if unshared and settings.get("download_check_criteria", True):
+                    verdict, reasons = "remove", unshared + res_note
+                    notes = ["Resolution would improve (%s → %s)" % (c["lib_label"], c["dl_label"])]
+                else:
+                    verdict = "keep"
+                    notes = (["Resolution upgrade over library copy (%s → %s)" % (c["lib_label"], c["dl_label"])]
+                             + (["Kept: " + r for r in shared] if settings.get("download_check_criteria", True) else [])
+                             + res_note)
             elif below:
                 verdict, reasons = "remove", below
             else:

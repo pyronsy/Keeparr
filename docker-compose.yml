@@ -1,6 +1,6 @@
 services:
   keeparr:
-    image: ghcr.io/YOUR_GITHUB_USER/keeparr:latest
+    image: ghcr.io/pyronsy/keeparr:latest
     # build: .            # uncomment to build locally instead of pulling
     container_name: keeparr
     restart: unless-stopped

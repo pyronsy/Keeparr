@@ -60,7 +60,27 @@ dialog ul{max-height:300px;overflow:auto;padding-left:18px}
 /* download vs library comparison lines */
 .cmp{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:24px}
 .cmp + .cmp{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line)}
-.src{display:inline-block;width:62px;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.src{display:inline-block;min-width:64px;text-align:center;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;padding:2px 6px;border-radius:4px}
+.src.dl{background:#173847;color:var(--accent);border:1px solid #23566b}
+.src.lib{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.src .ep{display:block;font-weight:400;text-transform:none;letter-spacing:0;font-size:10px}
+/* library line: its own shaded band, stretched to the cell edges so it reads as one strip */
+.cmp.libline{background:#2f3647;margin:6px -10px 0;padding:4px 10px;border-top:none!important;min-height:28px}
+#d-rows > tr > td:nth-child(4) .cmp.libline{border-radius:6px 0 0 6px;margin-left:-4px;padding-left:4px}
+#d-rows > tr > td:nth-child(7) .cmp.libline{border-radius:0 6px 6px 0}
+.cmp.libline .src.lib{color:#c3cad8;border-color:#56607a}
+.cmp.libline .chip:not(.hit):not(.drop):not(.gone):not(.res){background:#3c4459}
+.cmp.libline .chip.res{background:#3c4459}
+.cmp.libline .chip.gone{border-color:#7a849b;color:#aab2c3}
+/* one visual block per downloaded file */
+#d-rows > tr > td{border-bottom:2px solid #5a6272;padding-top:10px;padding-bottom:10px}
+#d-rows > tr:last-child > td{border-bottom-color:transparent}
+#d-rows > tr:nth-child(even) > td{background:#202329}
+#d-rows > tr:hover > td{background:#2a2e36}
+#d-rows > tr > td:first-child{border-left:4px solid var(--line)}
+#d-rows > tr.v-remove > td:first-child{border-left-color:var(--bad)}
+#d-rows > tr.v-keep > td:first-child,#d-rows > tr.v-new > td:first-child{border-left-color:var(--ok)}
+#d-rows > tr.v-error > td:first-child{border-left-color:var(--err)}
 .chip .fl{font-size:9px;text-transform:uppercase;letter-spacing:.3px;opacity:.75;margin-left:4px}
 .chip.drop{background:#4a1e1e;color:#ffb3ad;text-decoration:line-through;text-decoration-thickness:1px}
 .chip.gone{background:transparent;border:1px dashed var(--line);color:var(--muted)}
@@ -677,20 +697,20 @@ function renderDownloads(){
   const resChip = (label, dims, cls='') => `<span class="chip res ${cls}" title="${esc((dims||'') + (cls==='worse'?' · lower than the library copy':cls==='better'?' · higher than the library copy':''))}">${esc(label||'?')}</span>`;
   const cmpCells = d => {
     const resCls = d.library.some(l=>l.lower_res) ? 'worse' : (d.library.length && d.library.every(l=>l.higher_res)) ? 'better' : '';
-    const lines = [{src:'Download', res: resChip(d.resolution, d.dims, resCls), audio: chipList(d.audio, want.audio_languages), subs: chipList(d.subs, want.subtitle_languages)}];
+    const lines = [{src:'Download', cls:'dlline', res: resChip(d.resolution, d.dims, resCls), audio: chipList(d.audio, want.audio_languages), subs: chipList(d.subs, want.subtitle_languages)}];
     if (d.library.length) d.library.forEach((l,i) => lines.push({
-      src: 'Library' + (d.library.length>1 && l.label ? `<div style="text-transform:none;letter-spacing:0">${esc(l.label)}</div>` : ''),
+      src: 'Library' + (d.library.length>1 && l.label ? `<span class="ep">${esc(l.label)}</span>` : ''), cls:'libline',
       res: resChip(l.resolution),
       audio: libChips(l.audio, d.audio, l.drops_audio||[], want.audio_languages),
       subs: libChips(l.subs, d.subs, l.drops_subs||[], want.subtitle_languages)}));
-    else if (d.matched) lines.push({src:'Library', res:'<span class="muted small">Not in library yet</span>', audio:'', subs:''});
-    const col = k => lines.map(x=>`<div class="cmp">${x[k]}</div>`).join('');
-    const srcCol = lines.map(x=>`<div class="cmp"><span class="src">${x.src}</span></div>`).join('');
+    else if (d.matched) lines.push({src:'Library', cls:'libline', res:'<span class="muted small">Not in library yet</span>', audio:'', subs:''});
+    const col = k => lines.map(x=>`<div class="cmp ${x.cls}">${x[k]}</div>`).join('');
+    const srcCol = lines.map(x=>`<div class="cmp ${x.cls}"><span class="src ${x.cls==='dlline'?'dl':'lib'}">${x.src}</span></div>`).join('');
     return `<td>${srcCol}</td>
       <td>${col('res')}</td><td>${col('audio')}</td><td>${col('subs')}</td>`;
   };
   $('#d-rows').innerHTML = DVIEW.map(d => `
-    <tr class="${d.dismissed?'dismissed':''}">
+    <tr class="v-${dverdict(d)} ${d.dismissed?'dismissed':''}">
       <td><input type="checkbox" data-p="${esc(d.path)}" ${dsel.has(d.path)?'checked':''}></td>
       <td>${esc(d.rel.split('/').pop())}<div class="small muted" title="${esc(d.path)}">${d.rel.includes('/')?esc(d.rel.slice(0,d.rel.lastIndexOf('/')))+' · ':''}${fmtSize(d.size)}</div></td>
       <td>${d.matched ? `${esc(d.series)}<div class="small muted">${esc(d.episode)}</div>` : '<span class="muted">Not matched</span>'}</td>

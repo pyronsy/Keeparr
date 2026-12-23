@@ -25,7 +25,7 @@ Episodes that fail are left monitored, so Sonarr keeps looking for a better rele
 ```yaml
 services:
   keeparr:
-    image: ghcr.io/YOUR_GITHUB_USER/keeparr:latest
+    image: ghcr.io/pyronsy/keeparr:latest
     container_name: keeparr
     restart: unless-stopped
     ports:
@@ -69,7 +69,7 @@ Keeparr can also check files waiting in your download folders, before or alongsi
 1. **Matched** to its series and episodes with Sonarr's own parser (`/api/v3/parse`), so anime absolute numbering and odd release names work like they do in Sonarr.
 2. **Probed with ffprobe** for audio and subtitle languages and resolution.
 3. **Checked against your minimum requirements**: the same rules used for the library.
-4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an English or native-language audio or subtitle track that the library copy has, or if it has a lower resolution. The native language is the series' original language in Sonarr. Dropping any other language is ignored: a release without the library copy's German audio or Spanish subtitles isn't marked. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Set *Languages to compare* to "Only languages listed in my rules" to narrow this further.
+4. **Compared with the library copy** of the same episode. A download is marked if it *drops* an English or native-language audio or subtitle track that the library copy has, or if it has a lower resolution. The native language is the series' original language in Sonarr. Dropping any other language is ignored: a release without the library copy's German audio or Spanish subtitles isn't marked. For example, if the library copy of an anime is dual audio (jpn + eng) and a new release has only the Japanese track, it's marked for removal even though it meets your minimums. Whenever a download is compared with a library copy, *only* English and the native language are considered: other languages, even ones your rules require (such as Spanish subtitles), don't affect the result for that file, including its minimum-requirement checks. New episodes and unmatched files have no library copy to compare against, so the full rules still apply to them and are shown as notes. Set *Languages to compare* to "Only languages listed in my rules" to compare by your rules' languages instead.
 
 Use **+ Add folder…** or **Browse…** to pick folders in a folder browser instead of typing paths. It shows the folders inside the Keeparr container, has shortcuts for common mount points, and warns you if a folder is read-only (meaning files there can be checked but not deleted).
 
@@ -80,7 +80,8 @@ How a download is judged:
 | Any covered episode has no file in the library yet | **New episode**: never marked. Any shortfalls against your minimums are shown as notes. |
 | Can't be matched to a Sonarr series/episode | **Not matched**: never marked. Shortfalls are shown as notes. |
 | Worse than the library copy (drops an English or native-language audio/subtitle track, or lower resolution) | **Marked for removal** |
-| Same (or more) languages as the library copy at a **higher resolution** | **OK** (resolution upgrade), even if it still misses your minimums |
+| **Higher resolution** than the library copy, and every required audio/subtitle language it lacks is lacking from the library copy too (e.g. neither copy has English subtitles) | **OK** (resolution upgrade). The shared gap is shown as a note. |
+| Higher resolution, but missing a required language that the library copy has | **Marked for removal** |
 | Otherwise fails your minimums | **Marked for removal** |
 | Otherwise | **OK** |
 
@@ -102,7 +103,7 @@ Sonarr → Settings → Connect → **+ Webhook**: enable *On Import*, *On Upgra
 
 ## Publishing to GHCR
 
-`.github/workflows/docker.yml` builds amd64 and arm64 images and pushes them to `ghcr.io/<owner>/keeparr` on every push to `main` and on `v*` tags. Replace `YOUR_GITHUB_USER` in `docker-compose.yml` with your GitHub user name.
+`.github/workflows/docker.yml` builds amd64 and arm64 images and pushes them to `ghcr.io/<owner>/keeparr` on every push to `main` and on `v*` tags. The compose file pulls `ghcr.io/pyronsy/keeparr:latest`.
 
 ## Development
 
