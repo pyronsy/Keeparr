@@ -3,7 +3,7 @@ import threading
 import time
 import traceback
 
-from . import downloads, scanner
+from . import downloads, profiles, scanner
 from .rules import effective_criteria, evaluate, is_undubbed, res_tier, series_kind
 from .sonarr import Sonarr, SonarrError
 
@@ -69,6 +69,10 @@ class Engine:
         for s in all_series:
             s["_kind"] = series_kind(s, labels, settings)
         self._store_series_info(all_series)
+        try:
+            self._profiles = profiles.by_id(sonarr.quality_profiles())
+        except SonarrError:
+            self._profiles = {}
         if series_ids is None:
             self.db.prune_missing_series({s["id"] for s in all_series})
         targets = [s for s in all_series
@@ -115,7 +119,7 @@ class Engine:
                 **downloads.summarize(m), "dims": "%sx%s" % (m.get("width") or "?", m.get("height") or "?"),
                 "matched": d["matched"], "series": d["series_title"], "series_id": d["series_id"],
                 "episode": d["episode_label"], "library": d["library"], "verdict": d["verdict"],
-                "reasons": d["reasons"], "notes": d["notes"], "error": d["error"], "dismissed": d["dismissed"],
+                "reasons": d["reasons"], "notes": d["notes"], "error": d["error"], "extra": d.get("extra") or {}, "dismissed": d["dismissed"],
                 "scanned_at": d["scanned_at"]}
 
     def scan_series(self, sonarr, series, settings):
@@ -138,6 +142,8 @@ class Engine:
             passed, reasons = evaluate(meta, crit, original_language)
             eps = by_file.get(f["id"], [])
             q = ((f.get("quality") or {}).get("quality") or {}).get("name")
+            prof = getattr(self, "_profiles", {}).get(series.get("qualityProfileId"))
+            son = profiles.file_info(f, prof)
             self.db.upsert_file({
                 "id": f["id"], "series_id": sid, "series_title": series.get("title"),
                 "season": f.get("seasonNumber"), "episode_label": _ep_label(eps),
@@ -146,7 +152,7 @@ class Engine:
                 "path": f.get("path") or f.get("relativePath"), "size": f.get("size") or 0,
                 "quality": q, "original_language": original_language,
                 "meta": meta, "source": source, "sig": sig, "scan_error": err,
-                "passed": passed, "reasons": reasons, "series_type": stype,
+                "passed": passed, "reasons": reasons, "series_type": stype, "sonarr": son,
             })
         self.db.prune_series(sid, {f["id"] for f in files})
         return len(files)
@@ -304,5 +310,9 @@ class Engine:
             "keeparr_unmonitored": f["keeparr_unmonitored"], "source": f["source"],
             "scan_error": f["scan_error"], "scanned_at": f["scanned_at"],
             "anime": str(f.get("series_type") or "").lower() == "anime",
+            "sonarr": f.get("sonarr") or {},
+            # Sonarr will keep searching for upgrades to this file
+            "sonarr_upgrading": bool((f.get("sonarr") or {}).get("upgrade_allowed")
+                                     and (f.get("sonarr") or {}).get("cutoff_not_met") and f["monitored"]),
             "undubbed": bool(settings) and is_undubbed(settings, f["series_id"], f.get("series_type")),
         }

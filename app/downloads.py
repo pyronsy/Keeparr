@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from . import scanner
+from . import profiles, scanner
 from .rules import effective_criteria, evaluate, is_undubbed, lang_name, norm_lang, res_tier, series_kind, tier_rank
 from .sonarr import SonarrError
 
@@ -183,6 +183,30 @@ def is_resolution_upgrade(c):
             and c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"])
 
 
+def _score(n):
+    return "%+d" % n if isinstance(n, int) else "?"
+
+
+def quality_regression(c):
+    """Sonarr-style: quality rank first; at equal quality, custom format score."""
+    if c.get("q_cmp") == -1:
+        return "Lower quality than library copy (%s vs %s)" % (c["dl_q"], c["lib_q"])
+    if c.get("q_cmp") in (0, None) and c.get("cf_cmp") == -1:
+        return "Lower custom format score than library copy (%s vs %s)" % (_score(c["dl_cf"]), _score(c["lib_cf"]))
+    return None
+
+
+def upgrade_note(c, decide):
+    """Why this download beats the library copy, or None if it doesn't."""
+    if c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"]:
+        return "Resolution upgrade over library copy (%s → %s)" % (c["lib_label"], c["dl_label"])
+    if decide and c.get("q_cmp") == 1:
+        return "Quality upgrade over library copy (%s → %s)" % (c["lib_q"], c["dl_q"])
+    if decide and c.get("q_cmp") in (0, None) and c.get("cf_cmp") == 1:
+        return "Higher custom format score than library copy (%s → %s)" % (_score(c["lib_cf"]), _score(c["dl_cf"]))
+    return None
+
+
 def summarize(meta):
     label, _ = _rank(meta)
     return {"resolution": label or "?",
@@ -199,6 +223,11 @@ def scan(db, sonarr, settings, status):
     seen = set()
     lib_cache = {}
     labels = sonarr.tag_labels()
+    try:
+        profs = profiles.by_id(sonarr.quality_profiles())
+    except SonarrError:
+        profs = {}
+    decide = settings.get("download_quality_mode") == "decide"
     counts = {"files": 0, "remove": 0, "skipped_in_progress": skipped}
     for root, path in videos:
         status["message"] = "Checking " + os.path.basename(path)
@@ -227,6 +256,7 @@ def scan(db, sonarr, settings, status):
         undubbed = False
         # match + compare with library
         library = []
+        extra = {}
         m = None
         try:
             m = match(sonarr, path, root)
@@ -257,6 +287,16 @@ def scan(db, sonarr, settings, status):
                 ok, why = evaluate(meta, crit_key, native)
                 below_key = ["Below minimum: " + r for r in why]
             undubbed = is_undubbed(settings, s.get("id"), kind)
+            # Sonarr's view of the release: quality and custom formats from its parser
+            prof = profs.get(s.get("qualityProfileId"))
+            dl_q = profiles.quality_of(m.get("parsedEpisodeInfo") or {})
+            dl_cf = m.get("customFormatScore")
+            dl_cf = int(dl_cf) if isinstance(dl_cf, (int, float)) else None
+            r = profiles.rank_of(prof, dl_q) if prof and dl_q.get("name") else None
+            extra = {"episode_ids": [e.get("id") for e in eps if e.get("id") is not None],
+                     "quality": dl_q.get("name"), "cf_score": dl_cf,
+                     "custom_formats": profiles.format_names(m),
+                     "profile": (prof or {}).get("name"), "allowed": r[1] if r else None}
         elif settings.get("download_check_criteria", True):
             ok, why = evaluate(meta, crit)
             below += ["Below minimum: " + r for r in why]
@@ -268,11 +308,17 @@ def scan(db, sonarr, settings, status):
                 if lib is None:
                     row = db.get_file(fid)
                     if row:
-                        lib = {"meta": row["meta"], "label": row["episode_label"]}
+                        lib = {"meta": row["meta"], "label": row["episode_label"], "sonarr": row.get("sonarr") or {}}
+                        if not lib["sonarr"].get("quality"):
+                            try:
+                                lib["sonarr"] = profiles.file_info(sonarr.episode_file(fid), prof)
+                            except SonarrError:
+                                pass
                     else:
                         try:
                             ef = sonarr.episode_file(fid)
-                            lib = {"meta": scanner.from_sonarr(ef, sonarr.extra_files(s["id"])), "label": ""}
+                            lib = {"meta": scanner.from_sonarr(ef, sonarr.extra_files(s["id"])), "label": "",
+                                   "sonarr": profiles.file_info(ef, prof)}
                         except SonarrError:
                             lib = {}
                     lib_cache[fid] = lib
@@ -280,12 +326,19 @@ def scan(db, sonarr, settings, status):
                     c = compare(meta, lib["meta"], settings, native)
                     c["dl_missing"] = missing_required(meta, crit_key, native)
                     c["lib_missing"] = missing_required(lib["meta"], crit_key, native)
+                    ls = lib.get("sonarr") or {}
+                    c["q_cmp"], c["cf_cmp"] = profiles.compare(dl_q, dl_cf, ls, prof)
+                    c["dl_q"], c["lib_q"] = dl_q.get("name"), ls.get("quality")
+                    c["dl_cf"], c["lib_cf"] = dl_cf, ls.get("cf_score")
                     comparisons.append(c)
                     # drops_* = dropped languages that count (English / native); shown highlighted
                     library.append({"file_id": fid, **summarize(lib["meta"]), "label": lib.get("label") or "",
                                     "drops_audio": c["drops_audio"], "drops_subs": c["drops_subs"],
                                     "lower_res": bool(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] < c["lib_rank"]),
-                                    "higher_res": bool(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"])})
+                                    "higher_res": bool(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"]),
+                                    "quality": ls.get("quality"), "cf_score": ls.get("cf_score"),
+                                    "custom_formats": ls.get("custom_formats") or [],
+                                    "q_cmp": c["q_cmp"], "cf_cmp": c["cf_cmp"]})
                 else:
                     missing_eps.append({"episodeFileId": fid})   # library copy unreadable: treat as missing
         reasons, notes = [], []
@@ -301,11 +354,16 @@ def scan(db, sonarr, settings, status):
             if settings.get("download_check_regression", True):
                 for c in comparisons:
                     regs += [r for r in regressions(c, settings) if r not in regs]
+                    if decide:   # quality profile used as a deciding factor
+                        r = quality_regression(c)
+                        if r and r not in regs:
+                            regs.append(r)
             if regs:
                 verdict, reasons = "remove", regs + below
-            elif all(c["dl_rank"] and c["lib_rank"] and c["dl_rank"] > c["lib_rank"] for c in comparisons):
-                # Higher resolution than the library copy. Keep it as long as every required
-                # audio/subtitle it lacks is lacking from the library copy too.
+            elif all(upgrade_note(c, decide) for c in comparisons):
+                # Better than the library copy (higher resolution; or, when the quality profile
+                # decides, higher quality / custom format score). Keep it as long as every
+                # required audio/subtitle it lacks is lacking from the library copy too.
                 c = comparisons[0]
                 unshared, shared = [], []
                 for kind in ("audio", "subtitles"):
@@ -323,10 +381,10 @@ def scan(db, sonarr, settings, status):
                 res_note = [r for r in below if r.startswith("Below minimum: Resolution")]
                 if unshared and settings.get("download_check_criteria", True):
                     verdict, reasons = "remove", unshared + res_note
-                    notes = ["Resolution would improve (%s → %s)" % (c["lib_label"], c["dl_label"])]
+                    notes = ["Would otherwise be an upgrade: " + upgrade_note(c, decide)]
                 else:
                     verdict = "keep"
-                    notes = (["Resolution upgrade over library copy (%s → %s)" % (c["lib_label"], c["dl_label"])]
+                    notes = ([upgrade_note(c, decide)]
                              + (["Kept: " + r for r in shared] if settings.get("download_check_criteria", True) else [])
                              + res_note)
             elif below:
@@ -336,6 +394,7 @@ def scan(db, sonarr, settings, status):
         if undubbed:
             notes.append("Undubbed series: audio language rules skipped")
         rec["library"] = library
+        rec["extra"] = extra
         rec["matched"] = bool(m)
         rec["reasons"] = reasons
         rec["notes"] = notes

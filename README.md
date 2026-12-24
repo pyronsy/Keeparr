@@ -6,6 +6,7 @@ A small companion app for Sonarr that checks the technical metadata of every epi
 - Two metadata sources: Sonarr's stored media info (no mounts needed) or **ffprobe** on the real files (reads forced flags and sidecar `.srt/.ass` files)
 - Previews every Sonarr change before it's made, logs each change, and can undo any of them
 - Optional series tag and quality-profile switch when every file in a series passes
+- **Sonarr quality profiles**: the Library shows each file's Sonarr quality, custom format (CF) score and whether it's below the profile's cutoff, with filters such as *Passes Keeparr, Sonarr still upgrading*. Downloads can be compared by quality and CF score too.
 - **Download folder check**: marks downloads that miss your minimums or are worse than the library copy (for example, a dual-audio episode replaced by a release without the dub). Deletes only after you confirm.
 - Optional Sonarr webhook so new downloads are checked right away, plus scheduled full scans
 - No Python dependencies (stdlib only). Settings live in `/config/keeparr.db` and are edited in the web UI.
@@ -62,6 +63,23 @@ If Keeparr sees the media at a different path than Sonarr does, add a **path map
 - **Undubbed anime**: series that Sonarr marks as anime (Series Type set to *Anime*, **or** a Sonarr tag listed under Settings → Anime tags, `anime` by default) get an **Anime** tag in the Library and a **Mark undubbed** button (also under Settings → Undubbed anime). Use it for titles that were never made with a dub. For undubbed series the audio language rules (and the original-language rule) are skipped, so a file stops needing reacquiring as soon as it reaches your minimum resolution. Subtitle rules are skipped too, unless you tick *Still apply the subtitle rules to undubbed series*. Series info is re-synced from Sonarr on startup, before every scan, and when you change these settings, so changing a series' type or tags in Sonarr is picked up without a full rescan. The flag can't be set on non-anime series, and the Library has a series-type filter (Anime / Undubbed / Not anime). On the Downloads tab, undubbed series get the same relaxed minimums, but a download that drops a language your library copy actually has is still marked.
 - **Resolution** is classed by width *or* height, so a letterboxed 1920×800 encode counts as 1080p.
 
+### Sonarr quality profiles
+
+Keeparr reads your Sonarr quality profiles on every scan.
+
+**Library tab**: the *Sonarr quality* column shows each file's quality (e.g. WEBDL-1080p), its custom format score (hover for the format names), and its status under the series' profile:
+- **Cutoff met**: Sonarr won't look for upgrades.
+- **Below cutoff · Sonarr upgrading**: the profile allows upgrades and the episode is monitored, so Sonarr keeps searching.
+- **Below cutoff · unmonitored** / **Upgrades off in profile**: Sonarr won't upgrade it.
+
+Sonarr's own "cutoff not met" flag is used when it's reported; otherwise Keeparr works it out from the profile (quality below the cutoff, or CF score below the cutoff score). The *Sonarr status* filter has four views: *Sonarr will keep upgrading*, *Sonarr cutoff met*, *Passes Keeparr, Sonarr still upgrading* (the files Keeparr's Apply would unmonitor) and *Fails Keeparr, Sonarr won't upgrade* (files that need a manual search).
+
+**Downloads tab**: a *Quality* column on the Download and Library lines shows the quality and CF score Sonarr gives each. The download's chips turn red when they rank lower than the library copy and green when higher, ranked by the series' quality profile the way Sonarr does it: quality order first, then CF score. Under Settings → Download folder check → *Quality profile*:
+- **Show for comparison only** (default): quality doesn't affect the result.
+- **Also use them to decide**: a download with lower quality, or the same quality and a lower CF score, is marked for removal; higher quality or a higher CF score counts as an upgrade, like a higher resolution does.
+
+Sonarr works out quality and custom formats from the release name, not the file itself, so a badly named download can rank lower than it deserves. Resolution, audio and subtitles are always read from the file.
+
 ### Download folder check
 
 Keeparr can also check files waiting in your download folders, before or alongside Sonarr's import. Add the folders under **Settings → Download folder check** (paths inside the container). Each video file is:
@@ -84,6 +102,8 @@ How a download is judged:
 | Higher resolution, but missing a required language that the library copy has | **Marked for removal** |
 | Otherwise fails your minimums | **Marked for removal** |
 | Otherwise | **OK** |
+
+**Duplicates**: downloads that cover the same episode, including a multi-episode pack overlapping a single episode, get a *Duplicate ×N* badge. The *Duplicate episodes* card and the *Duplicates only* filter list them grouped together, so you can compare them and delete the ones you don't want.
 
 Files are only **marked**. On the **Downloads** tab you can filter by result or reason, use *Select all marked for removal*, untick anything you want to keep, then click **Delete selected…** and confirm. You can also **Keep** a file to take it off the removal list.
 

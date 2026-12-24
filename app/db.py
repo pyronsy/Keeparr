@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     "download_min_age_minutes": 5,  # ignore files modified more recently than this
     "download_remove_empty_folders": True,
     "download_scheduled": True,     # include in scheduled scans
+    "download_quality_mode": "info",  # info = show quality/CF comparison only; decide = also use it to mark
 }
 
 SCHEMA = """
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY,           -- Sonarr episodeFileId
     series_id INTEGER, series_title TEXT, season INTEGER, episode_label TEXT,
     episode_ids TEXT, monitored INTEGER, path TEXT, size INTEGER,
-    quality TEXT, original_language TEXT, series_type TEXT,
+    quality TEXT, original_language TEXT, series_type TEXT, sonarr TEXT,
     meta TEXT, source TEXT, sig TEXT, scan_error TEXT, scanned_at REAL,
     passed INTEGER, reasons TEXT, keeparr_unmonitored INTEGER DEFAULT 0
 );
@@ -49,7 +50,8 @@ CREATE INDEX IF NOT EXISTS files_series ON files(series_id);
 CREATE TABLE IF NOT EXISTS downloads (
     path TEXT PRIMARY KEY, root TEXT, rel TEXT, size INTEGER, sig TEXT, meta TEXT,
     matched INTEGER, series_id INTEGER, series_title TEXT, episode_label TEXT,
-    library TEXT, verdict TEXT, reasons TEXT, notes TEXT, error TEXT, dismissed INTEGER DEFAULT 0, scanned_at REAL
+    library TEXT, verdict TEXT, reasons TEXT, notes TEXT, error TEXT, dismissed INTEGER DEFAULT 0, scanned_at REAL,
+    extra TEXT
 );
 CREATE TABLE IF NOT EXISTS actions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT,
@@ -72,6 +74,10 @@ class DB:
             fcols = {r[1] for r in self.conn.execute("PRAGMA table_info(files)")}
             if "series_type" not in fcols:
                 self.conn.execute("ALTER TABLE files ADD COLUMN series_type TEXT")
+            if "sonarr" not in fcols:      # quality / custom formats / cutoff status from Sonarr
+                self.conn.execute("ALTER TABLE files ADD COLUMN sonarr TEXT")
+            if "extra" not in cols:        # downloads: parsed quality, custom formats, episode ids
+                self.conn.execute("ALTER TABLE downloads ADD COLUMN extra TEXT")
             self.conn.commit()
 
     # ---------------------------------------------------------- settings
@@ -120,13 +126,13 @@ class DB:
             self.conn.execute(
                 """INSERT OR REPLACE INTO files (id, series_id, series_title, season, episode_label,
                    episode_ids, monitored, path, size, quality, original_language, meta, source, sig,
-                   scan_error, scanned_at, passed, reasons, keeparr_unmonitored, series_type)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   scan_error, scanned_at, passed, reasons, keeparr_unmonitored, series_type, sonarr)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (f["id"], f["series_id"], f["series_title"], f["season"], f["episode_label"],
                  json.dumps(f["episode_ids"]), int(f["monitored"]), f["path"], f["size"],
                  f["quality"], f["original_language"], json.dumps(f["meta"]), f["source"], f["sig"],
                  f["scan_error"], time.time(), int(f["passed"]), json.dumps(f["reasons"]), ku,
-                 f.get("series_type")))
+                 f.get("series_type"), json.dumps(f.get("sonarr") or {})))
             self.conn.commit()
 
     def update_series_info(self, series_id, title, series_type):
@@ -173,6 +179,7 @@ class DB:
         d = dict(r)
         for k in ("episode_ids", "meta", "reasons"):
             d[k] = json.loads(d[k]) if d[k] else ([] if k != "meta" else {})
+        d["sonarr"] = json.loads(d["sonarr"]) if d.get("sonarr") else {}
         d["monitored"] = bool(d["monitored"])
         d["passed"] = bool(d["passed"])
         d["keeparr_unmonitored"] = bool(d["keeparr_unmonitored"])
@@ -193,12 +200,13 @@ class DB:
         with self.lock:
             self.conn.execute(
                 """INSERT OR REPLACE INTO downloads (path, root, rel, size, sig, meta, matched, series_id,
-                   series_title, episode_label, library, verdict, reasons, notes, error, dismissed, scanned_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   series_title, episode_label, library, verdict, reasons, notes, error, dismissed, scanned_at, extra)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (d["path"], d["root"], d["rel"], d["size"], d["sig"], json.dumps(d.get("meta") or {}),
                  int(bool(d.get("matched"))), d.get("series_id"), d.get("series_title"),
                  d.get("episode_label"), json.dumps(d.get("library") or []), d["verdict"],
-                 json.dumps(d.get("reasons") or []), json.dumps(d.get("notes") or []), d.get("error"), int(bool(d.get("dismissed"))), time.time()))
+                 json.dumps(d.get("reasons") or []), json.dumps(d.get("notes") or []), d.get("error"), int(bool(d.get("dismissed"))), time.time(),
+                 json.dumps(d.get("extra") or {})))
             self.conn.commit()
 
     def set_dismissed(self, path, dismissed):
@@ -221,7 +229,7 @@ class DB:
     @staticmethod
     def _dl(r):
         d = dict(r)
-        for k, default in (("meta", {}), ("library", []), ("reasons", []), ("notes", [])):
+        for k, default in (("meta", {}), ("library", []), ("reasons", []), ("notes", []), ("extra", {})):
             d[k] = json.loads(d[k]) if d[k] else default
         d["matched"] = bool(d["matched"])
         d["dismissed"] = bool(d["dismissed"])

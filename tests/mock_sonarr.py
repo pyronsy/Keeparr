@@ -16,19 +16,35 @@ SERIES = [
 ]
 
 
-def ef(i, sid, season, rel, res, audio, subs, qres):
+# Sonarr quality ids (subset)
+QUALITIES = {"HDTV-720p": 4, "WEBDL-720p": 5, "WEBRip-720p": 14, "Bluray-720p": 6, "HDTV-1080p": 9,
+             "WEBDL-1080p": 3, "WEBRip-1080p": 15, "Bluray-1080p": 7, "WEBDL-2160p": 18, "Bluray-2160p": 19}
+
+
+def qual(name):
+    return {"quality": {"id": QUALITIES[name], "name": name, "resolution": int(name.split("-")[1][:-1])}}
+
+
+def ef(i, sid, season, rel, res, audio, subs, qres, qname=None, cf=None, cutoff_not_met="omit"):
     s = next(x for x in SERIES if x["id"] == sid)
-    return {"id": i, "seriesId": sid, "seasonNumber": season, "relativePath": rel,
-            "path": s["path"] + "/" + rel, "size": 123456789,
-            "quality": {"quality": {"id": 3, "name": "WEBDL-%dp" % qres, "resolution": qres}},
-            "mediaInfo": {"resolution": res, "audioLanguages": audio, "subtitles": subs, "videoCodec": "x264"}}
+    f = {"id": i, "seriesId": sid, "seasonNumber": season, "relativePath": rel,
+         "path": s["path"] + "/" + rel, "size": 123456789,
+         "quality": qual(qname or "WEBDL-%dp" % qres),
+         "customFormats": [{"id": n, "name": nm} for n, nm in enumerate((cf or {}).get("names", []))],
+         "customFormatScore": (cf or {}).get("score", 0),
+         "mediaInfo": {"resolution": res, "audioLanguages": audio, "subtitles": subs, "videoCodec": "x264"}}
+    if cutoff_not_met != "omit":
+        f["qualityCutoffNotMet"] = cutoff_not_met
+    return f
 
 
 FILES = [
-    ef(101, 1, 1, "Season 01/Test Show - S01E01.mkv", "1920x1080", "eng", "eng", 1080),
+    ef(101, 1, 1, "Season 01/Test Show - S01E01.mkv", "1920x1080", "eng", "eng", 1080, cutoff_not_met=True),
     ef(102, 1, 1, "Season 01/Test Show - S01E02.mkv", "1280x720", "eng", "", 720),
-    ef(103, 1, 1, "Season 01/Test Show - S01E03.mkv", "1920x800", "jpn", "eng", 1080),
-    ef(201, 2, 1, "Season 01/Anime Show - S01E01.mkv", "1920x1080", "eng/jpn/ger", "eng/spa/fre", 1080),
+    ef(103, 1, 1, "Season 01/Test Show - S01E03.mkv", "1920x800", "jpn", "eng", 1080,
+       cf={"names": ["Good Group"], "score": 100}),          # no qualityCutoffNotMet: Keeparr works it out
+    ef(201, 2, 1, "Season 01/Anime Show - S01E01.mkv", "1920x1080", "eng/jpn/ger", "eng/spa/fre", 1080,
+       qname="Bluray-1080p", cf={"names": ["Good Group"], "score": 100}, cutoff_not_met=False),
     ef(301, 3, 1, "Season 01/Tagged Anime - S01E01.mkv", "1920x1080", "jpn", "eng", 1080),
     ef(202, 2, 1, "Season 01/Anime Show - S01E02-E03.mkv", "1920x1080", "Japanese", "", 1080),
 ]
@@ -47,7 +63,40 @@ EXTRAS = [
      "relativePath": "Season 01/Anime Show - S01E02-E03.en.srt", "extension": ".srt"},
 ]
 TAGS = [{"id": 5, "label": "Anime"}]
-PROFILES = [{"id": 1, "name": "HD-1080p"}, {"id": 7, "name": "Keep (no upgrades)"}]
+def _item(name):
+    return {"quality": qual(name)["quality"], "items": [], "allowed": True}
+
+
+def _group(gid, name, members):
+    return {"id": gid, "name": name, "allowed": True, "items": [_item(m) for m in members]}
+
+
+_ITEMS = [_item("HDTV-720p"), _group(1001, "WEB 720p", ["WEBRip-720p", "WEBDL-720p"]), _item("Bluray-720p"),
+          _item("HDTV-1080p"), _group(1002, "WEB 1080p", ["WEBRip-1080p", "WEBDL-1080p"]), _item("Bluray-1080p"),
+          _item("WEBDL-2160p"), _item("Bluray-2160p")]
+PROFILES = [
+    {"id": 1, "name": "HD-1080p", "upgradeAllowed": True, "cutoff": 7, "items": _ITEMS,
+     "minFormatScore": 0, "cutoffFormatScore": 100,
+     "formatItems": [{"format": 1, "name": "Good Group", "score": 100}, {"format": 2, "name": "AMZN", "score": 50}]},
+    {"id": 7, "name": "Keep (no upgrades)", "upgradeAllowed": False, "cutoff": 3, "items": _ITEMS,
+     "minFormatScore": 0, "cutoffFormatScore": 0, "formatItems": []},
+]
+
+
+def parse_release(t):
+    """Very small stand-in for Sonarr's release parser: quality + custom formats."""
+    tl = t.lower()
+    res = "2160p" if "2160p" in tl else "720p" if "720p" in tl else "1080p"
+    src = "Bluray" if ("bluray" in tl or "bdrip" in tl) else "HDTV" if "hdtv" in tl else "WEBDL"
+    name = "%s-%s" % (src, res)
+    if name not in QUALITIES:
+        name = "WEBDL-%s" % res
+    cfs, score = [], 0
+    if "-grp" in tl:
+        cfs.append({"id": 1, "name": "Good Group"}); score += 100
+    if "amzn" in tl:
+        cfs.append({"id": 2, "name": "AMZN"}); score += 50
+    return {"quality": qual(name)}, cfs, score
 LOG = []
 
 
@@ -95,7 +144,9 @@ class H(BaseHTTPRequestHandler):
                 b = int(m.group(3) or a)
                 eps = [e for e in EPISODES if e["seriesId"] == series["id"] and e["seasonNumber"] == se
                        and a <= e["episodeNumber"] <= b]
-            return self.send({"title": t, "series": series, "episodes": eps})
+            pinfo, cfs, score = parse_release(t)
+            return self.send({"title": t, "series": series, "episodes": eps, "parsedEpisodeInfo": pinfo,
+                              "customFormats": cfs, "customFormatScore": score})
         if p == "episodefile":
             return self.send([f for f in FILES if f["seriesId"] == sid])
         if p == "episode":
